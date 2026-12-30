@@ -1,14 +1,14 @@
 {
   "buildVersion": "0.2.0",
   "sourceDir": "web/src",
-  "generatedAt": "2026-12-30T08:50:38.929Z",
+  "generatedAt": "2026-12-30T11:44:11.142Z",
   "fileCount": 19,
-  "totalBytes": 302417,
+  "totalBytes": 333141,
   "files": [
     {
       "path": "app.mjs",
-      "bytes": 36528,
-      "sha256": "4c7cb6e7deb518b8a66bfe6e2599131d8434d1c3bcab05141b1bbc2f0816bc99"
+      "bytes": 37899,
+      "sha256": "80b08991a1d6b4e59e258653e389c4a15c1b92744a53c4915dc1cf57d2886b22"
     },
     {
       "path": "core/diagnostics.mjs",
@@ -62,8 +62,8 @@
     },
     {
       "path": "styles.css",
-      "bytes": 63361,
-      "sha256": "03ea37323366f6310bb214490ec177311cccc7e02a4f1891894d85bd34106a9d"
+      "bytes": 77855,
+      "sha256": "2aca227929240b0a411092edfad567f90a9ca0d6d21037d268a8282fd320e69a"
     },
     {
       "path": "ui/connect.mjs",
@@ -92,13 +92,13 @@
     },
     {
       "path": "ui/overview.mjs",
-      "bytes": 24245,
-      "sha256": "9c58c71b12b74ce2fa975aef34e978feb77e7360355eaaf5bddd038a6f02addd"
+      "bytes": 28555,
+      "sha256": "2d28d104bc352b0c557a0fea09898c8c1745826699d41f8d35aa05f9b1784e28"
     },
     {
       "path": "ui/traces.mjs",
-      "bytes": 22932,
-      "sha256": "ebcaf0da775f896f0b1570daad8f1d5d5f396e638c671d3f1962f43f01335bc4"
+      "bytes": 33481,
+      "sha256": "959123171a71d86028505031b8317500f012cf3d7b03000e0a1d2c43abf173c2"
     }
   ]
 }
