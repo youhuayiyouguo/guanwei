@@ -13,7 +13,7 @@ import {
   getFilteredRuns,
   buildSparkline
 } from '../web/src/ui/overview.mjs';
-import { renderTraces, renderTracesInspector } from '../web/src/ui/traces.mjs';
+import { renderTraces, renderTracesInspector, getTraceModel } from '../web/src/ui/traces.mjs';
 import { renderEvals } from '../web/src/ui/evals.mjs';
 import {
   renderConnect,
@@ -515,4 +515,176 @@ test('[AC-008.6] 治理区只读认证、受控清理与审计、Egress 白名�
   const orderHtml = renderConnect({ project: ORDER_PROJECT, state: makeState({ governanceOpen: true }) });
   assert.ok(orderHtml.includes('spans_2026_11_15'));
   assert.ok(orderHtml.includes('未定价'));
+});
+
+function makeMissingPayloadProject() {
+  const baseRun = PROJECT.runs[0];
+  const run = {
+    ...baseRun,
+    id: 'run_syn_missing_payload',
+    title: '缺少返回体字节数的工具运行',
+    status: 'ok',
+    startedAtMs: Date.UTC(2026, 11, 30, 6, 0, 0),
+    durationMs: 1200,
+    spans: [
+      {
+        id: 'sp_syn_01',
+        parentId: null,
+        name: '工具步骤无返回体字节数',
+        kind: 'tool',
+        toolName: 'mystery_tool',
+        startMs: 0,
+        durationMs: 300,
+        status: 'ok',
+        summary: '未上报 payloadBytes，应按证据不足处理。'
+      }
+    ]
+  };
+  return { ...PROJECT, runs: [run] };
+}
+
+test('[AC-007.2] 总览首要诊断唯一突出、沿用既有排序并收起重复徽章', () => {
+  const model = computeDiagnosticModel(PROJECT, makeState());
+  const html = renderOverview({ project: PROJECT, state: makeState(), projects: DATASET.projects });
+  const keys = [...html.matchAll(/data-diag-key="([^"]+)"/g)].map((m) => m[1]).filter((key) => key !== '');
+  const expectedKeys = model.activeEntries.map((entry) => entry.key);
+  // data-diag-key 在卡片与动作按钮上都会出现，去重后应保持 computeDiagnosticModel 的排序
+  const uniqueKeys = keys.filter((key, index) => keys.indexOf(key) === index);
+  assert.deepEqual(uniqueKeys, expectedKeys, '总览诊断顺序应沿用严重度/影响/时间排序');
+  assert.equal((html.match(/class="diag-card is-danger is-primary"/g) || []).length, 1, '首条诊断应唯一为首要卡');
+  assert.equal((html.match(/class="diag-card is-warn is-compact"/g) || []).length, 2, '其余诊断应收起为紧凑行');
+  assert.equal((html.match(/class="badge badge-fact"/g) || []).length, 1, '重复的「观测事实」徽章只在首要卡出现一次');
+  assert.equal(html.includes('所属运行'), true, '首要卡应明确标注所属运行');
+  assert.equal(html.includes('修复支付回调幂等校验并发锁'), true, '首要卡应展示所属运行标题');
+  assert.equal((html.match(/class="btn btn-sm btn-primary diag-jump-btn"/g) || []).length, 1, '全页仅首要诊断卡使用实心主操作「直达现场」');
+  assert.equal((html.match(/diag-jump-btn/g) || []).length, 3, '每张诊断卡仅保留一个「直达现场」操作');
+  assert.equal((html.match(/直达现场/g) || []).length, 3);
+  assert.equal(html.includes('代表运行'), false, '首要卡已展示所属运行，不再重复代表运行文案');
+});
+
+test('[AC-007.4] 无命中与无数据空态分开提示，仅命中项列为待处理', () => {
+  const okOnly = { ...PROJECT, runs: [PROJECT.runs.find((run) => run.id === 'run_cc_otlp_04')] };
+  const noHitHtml = renderOverview({ project: okOnly, state: makeState(), projects: [okOnly] });
+  assert.ok(noHitHtml.includes('data-empty="no-diagnostics"'), '有运行但无命中应展示无待处理诊断空态');
+  assert.ok(noHitHtml.includes('暂无待处理诊断'));
+  assert.equal(noHitHtml.includes('data-empty="no-runs"'), false);
+
+  const noDataProject = { ...PROJECT, runs: [] };
+  const noDataHtml = renderOverview({ project: noDataProject, state: makeState(), projects: [noDataProject] });
+  assert.ok(noDataHtml.includes('data-empty="no-runs"'), '时间窗口内无运行应展示独立的数据空态');
+  assert.ok(noDataHtml.includes('当前时间窗口暂无运行数据'));
+  assert.ok(noDataHtml.includes('切换到近 7 天'));
+  assert.equal(noDataHtml.includes('data-empty="no-diagnostics"'), false);
+
+  const missingPayload = makeMissingPayloadProject();
+  const missingModel = computeDiagnosticModel(missingPayload, makeState());
+  assert.equal(missingModel.activeEntries.length, 0, 'hit:false 的证据不足诊断不得列入待处理');
+  const missingOverview = renderOverview({ project: missingPayload, state: makeState(), projects: [missingPayload] });
+  assert.ok(missingOverview.includes('data-empty="no-diagnostics"'), '仅有证据不足诊断时也属于无命中而非无数据');
+  assert.equal(missingOverview.includes('LARGE_PAYLOAD'), false, '未命中项不得渲染为诊断卡');
+});
+
+test('[AC-008.2] 连续失败三次显示「第 N 次，共 3 次」，三次证据可直接点选且仅当前项已定位', () => {
+  const auto = renderTraces({
+    project: PROJECT,
+    state: makeState({ selectedRunId: 'run_cc_lock_01', selectedSpanId: null, highlightSpanId: null })
+  });
+  const autoModel = getTraceModel({
+    project: PROJECT,
+    state: makeState({ selectedRunId: 'run_cc_lock_01', selectedSpanId: null, highlightSpanId: null })
+  });
+  assert.equal(autoModel.selected.node.id, 'sp_cc_05', '默认应选中首条关联证据');
+  assert.ok(auto.includes('第 1 次，共 3 次') && auto.includes('第 2 次，共 3 次') && auto.includes('第 3 次，共 3 次'));
+  assert.equal((auto.match(/class="evidence-btn/g) || []).length, 3, '三次证据均应提供直接点选按钮');
+  assert.ok(/class="evidence-btn is-current"[^>]*data-span-id="sp_cc_05"/.test(auto));
+  assert.equal(auto.includes('已定位'), false, '尚未切换定位时不应误标已定位');
+
+  const switched = renderTraces({
+    project: PROJECT,
+    state: makeState({ selectedRunId: 'run_cc_lock_01', selectedSpanId: 'sp_cc_06', highlightSpanId: 'sp_cc_06' })
+  });
+  assert.equal((switched.match(/已定位/g) || []).length, 1, '切换后只有当前项标为已定位');
+  assert.ok(/class="trace-row is-selected is-highlight is-evidence"[^>]*data-span-id="sp_cc_06"/.test(switched), '选中行应同步为当前证据并高亮');
+  assert.ok(/class="evidence-btn is-current"[^>]*data-span-id="sp_cc_06"[^>]*aria-pressed="true"/.test(switched), '诊断证据按钮应同步当前项');
+  const inspector = renderTracesInspector({
+    project: PROJECT,
+    state: makeState({ selectedRunId: 'run_cc_lock_01', selectedSpanId: 'sp_cc_06', highlightSpanId: 'sp_cc_06' })
+  });
+  assert.ok(inspector.includes('第 2 次，共 3 次'), '详情抽屉应同步证据序号');
+  assert.ok(inspector.includes('未检查上游接口类型直接重试修改'), '详情抽屉应同步第 2 次失败摘要');
+});
+
+test('[AC-008.2] 轨迹页仅列命中诊断，证据不足项单列且不标为证据', () => {
+  const missingPayload = makeMissingPayloadProject();
+  const html = renderTraces({ project: missingPayload, state: makeState({ selectedSpanId: null, highlightSpanId: null }) });
+  assert.ok(html.includes('data-testid="non-hit-note"'), '证据不足诊断应以单独提示呈现');
+  assert.ok(html.includes('未计入待处理'));
+  assert.ok(html.includes('缺少返回体字节数'));
+  assert.equal(html.includes('diag-chip'), false, '证据不足项不得列为待处理诊断 chip');
+  assert.equal(html.includes('is-evidence'), false, '证据不足项不得被误标为诊断证据');
+  const model = getTraceModel({ project: missingPayload, state: makeState({ selectedSpanId: null, highlightSpanId: null }) });
+  assert.equal(model.diagnostics.length, 0);
+  assert.equal(model.nonHitDiagnostics.length, 1);
+  assert.equal(model.evidenceIds.size, 0);
+});
+
+test('[AC-008.2] 证据缺失时明确提示并允许查看原轨迹，禁止误标其他步骤', () => {
+  const missingState = makeState({ selectedRunId: 'run_cc_lock_01', selectedSpanId: 'sp_missing_ev_9', highlightSpanId: null });
+  const model = getTraceModel({ project: PROJECT, state: missingState });
+  assert.equal(model.selected, null, '缺失证据时不得自动回退选中其他步骤');
+  assert.equal(model.missingEvidence.spanId, 'sp_missing_ev_9');
+  assert.equal(model.rawView, true);
+  const html = renderTraces({ project: PROJECT, state: missingState });
+  assert.ok(html.includes('data-testid="missing-evidence-alert"'));
+  assert.ok(html.includes('未找到证据步骤 sp_missing_ev_9'));
+  assert.ok(html.includes('不会自动选中或标记其他步骤'));
+  assert.ok(html.includes('data-action="view-raw-trace"'));
+  assert.ok(html.includes('查看原轨迹'));
+  assert.equal((html.match(/class="trace-row[^"]*is-selected/g) || []).length, 0, '不得选中其他步骤');
+  assert.equal((html.match(/class="trace-row[^"]*is-highlight/g) || []).length, 0, '不得高亮其他步骤');
+  assert.equal(html.includes('已定位'), false, '不得把其他步骤误标已定位');
+  assert.equal((html.match(/<button type="button" class="trace-row/g) || []).length, 9, '原轨迹步骤仍应完整可查看');
+  const inspector = renderTracesInspector({ project: PROJECT, state: missingState });
+  assert.ok(inspector.includes('证据步骤缺失'));
+  assert.equal(inspector.includes('请选择一个 Span 查看详情'), false);
+
+  const emptySpanState = makeState({ selectedRunId: 'run_cc_lock_01', selectedSpanId: null, highlightSpanId: null, locateMissingSpanId: '' });
+  const emptyHtml = renderTraces({ project: PROJECT, state: emptySpanState });
+  assert.ok(emptyHtml.includes('未找到证据步骤 （未提供）'));
+  assert.equal((emptyHtml.match(/class="trace-row[^"]*is-selected/g) || []).length, 0);
+
+  const rawState = makeState({ selectedRunId: 'run_cc_lock_01', selectedSpanId: null, highlightSpanId: null, rawTraceView: true });
+  const rawHtml = renderTraces({ project: PROJECT, state: rawState });
+  assert.ok(rawHtml.includes('data-testid="raw-trace-notice"'));
+  assert.equal((rawHtml.match(/class="trace-row[^"]*is-selected/g) || []).length, 0, '原轨迹视图不得自动选中步骤');
+});
+
+test('[AC-008.1] 切换运行清除旧定位并恢复默认首条证据，无步骤运行展示空态', () => {
+  const switched = renderTraces({
+    project: PROJECT,
+    state: makeState({ selectedRunId: 'run_cc_points_02', selectedSpanId: null, highlightSpanId: null, locateMissingSpanId: null })
+  });
+  const model = getTraceModel({ project: PROJECT, state: makeState({ selectedRunId: 'run_cc_points_02', selectedSpanId: null, highlightSpanId: null }) });
+  assert.equal(model.selected.node.id, 'sp_pt_05', '切换运行后应默认选中该运行首条证据');
+  assert.equal(switched.includes('已定位'), false, '切换运行后旧定位应清除');
+  assert.equal((switched.match(/is-highlight/g) || []).length, 0);
+
+  const emptyRunProject = { ...PROJECT, runs: [{ ...PROJECT.runs[0], spans: [] }] };
+  const emptyHtml = renderTraces({ project: emptyRunProject, state: makeState({ selectedSpanId: null, highlightSpanId: null }) });
+  assert.ok(emptyHtml.includes('data-empty="trace-empty"'));
+  assert.ok(emptyHtml.includes('本次运行没有任何步骤'));
+  assert.ok(emptyHtml.includes('id="traceRunSelect"'), '空步骤运行仍保留运行切换入口');
+});
+
+test('[AC-007.5] 改版样式契约包含首要卡、移动摘要卡、平板双列与触控 44px/8px 规则', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'web/src/styles.css'), 'utf8');
+  assert.ok(css.includes('.diag-card.is-primary'));
+  assert.ok(css.includes('.diag-card.is-compact'));
+  assert.ok(css.includes('.mobile-focus-card'));
+  assert.ok(css.includes('.evidence-btn'));
+  assert.ok(css.includes('@media (max-width: 960px) and (min-width: 721px)'));
+  assert.ok(css.includes('grid-template-columns: minmax(0, 1fr) minmax(260px, 300px)'));
+  assert.ok(css.includes('min-height: 44px'));
+  assert.ok(css.includes('gap: 8px'));
+  assert.ok(css.includes('@media (max-width: 720px)'));
 });

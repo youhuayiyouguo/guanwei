@@ -151,18 +151,72 @@ function evidenceBadge(evidenceKind) {
   return `<span class="badge ${inferred ? 'badge-infer' : 'badge-fact'}">${icon(inferred ? 'sparkle' : 'check', 12)}${esc(evidenceKind)}</span>`;
 }
 
-function renderDiagCard(entry, stat, currency) {
+function runHasSpan(run, spanId) {
+  if (!spanId) return false;
+  return (run.spans || []).some((span) => span && span.id === spanId);
+}
+
+function resolveEvidenceTarget(entry) {
+  const { diag, run } = entry;
+  const spanIds = Array.isArray(diag.spanIds) ? diag.spanIds.filter(Boolean) : [];
+  const existing = spanIds.filter((id) => runHasSpan(run, id));
+  const missing = spanIds.filter((id) => !runHasSpan(run, id));
+  const primarySpan = existing[0] || '';
+  const evidenceMissing = spanIds.length === 0 || existing.length === 0;
+  return { spanIds, existing, missing, primarySpan, evidenceMissing };
+}
+
+function evidenceMissingNote(target, diag) {
+  const parts = [];
+  if (diag.missingEvidenceReason) parts.push(esc(diag.missingEvidenceReason));
+  if (target.evidenceMissing) {
+    const missingId = target.spanIds[0] || '（未提供）';
+    parts.push(`证据步骤 ${esc(missingId)} 不在本次运行中：仅可查看原轨迹，不会自动定位或标记其他步骤。`);
+  } else if (target.missing.length > 0) {
+    parts.push(`证据步骤 ${esc(target.missing.join('、'))} 未在本运行中上报，已定位到可用的首条证据。`);
+  }
+  if (parts.length === 0) return '';
+  return `<p class="diag-missing">${icon('info', 13)}<span>${parts.join('；')}</span></p>`;
+}
+
+function renderDiagCard(entry, stat, currency, { primary = false } = {}) {
   const { diag, run, ruleName } = entry;
+  const target = resolveEvidenceTarget(entry);
+  const runCount = stat ? stat.runIds.size : 1;
+  const costText = stat && stat.pricedCount > 0 ? fmtMoney(stat.pricedCost, currency) : stat && stat.unpricedCount > 0 ? '未定价' : fmtMoney(null, currency);
+  const missing = evidenceMissingNote(target, diag);
+  const actionLabel = target.evidenceMissing ? '查看原轨迹' : '直达现场';
+  const actionAttrs = `data-action="open-evidence" data-run="${escAttr(run.id)}" data-span="${escAttr(target.primarySpan)}" data-key="${escAttr(entry.key)}"${target.evidenceMissing ? ' data-missing="1"' : ''}`;
+  const jumpClass = primary ? 'btn btn-sm btn-primary diag-jump-btn' : 'btn btn-sm diag-jump-btn';
+  const actions = `<span class="diag-actions">
+        <button class="btn btn-sm btn-ghost" type="button" data-action="mute-diag" data-key="${escAttr(entry.key)}" title="静音仅隐藏展示，不删除证据">${icon('bell-off', 13)}静音</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="to-eval" data-key="${escAttr(entry.key)}">${icon('flag', 13)}转为回归</button>
+        <button class="${jumpClass}" type="button" ${actionAttrs}>${actionLabel}${icon('arrow-right', 13)}</button>
+      </span>`;
+
+  if (!primary) {
+    return `<article class="diag-card is-${esc(diag.severity)} is-compact" data-diag-key="${escAttr(entry.key)}" data-rule="${escAttr(diag.ruleId)}">
+      <div class="diag-compact-body">
+        <div class="diag-compact-top">
+          <span class="badge badge-${diag.severity === 'danger' ? 'danger' : diag.severity === 'warn' ? 'warn' : 'info'} badge-xs">${SEVERITY_LABEL[diag.severity] || '提示'}</span>
+          <span class="diag-rule-name">${esc(ruleName)}</span>
+          <span class="diag-run-inline">${icon('play', 11)}<strong>${esc(run.title)}</strong></span>
+          <span class="diag-time mono" title="${escAttr(run.title)}">${formatClock(runStartMs(run))}</span>
+        </div>
+        <h3 class="diag-title">${esc(diag.title)}</h3>
+        <p class="diag-summary">${esc(diag.summary)}</p>
+        ${missing}
+        <div class="diag-impact">${icon('activity', 13)}影响 <strong class="num">${runCount}</strong> 次运行<span class="dot-sep" aria-hidden="true">·</span>关联运行费用 <strong class="num">${esc(costText)}</strong></div>
+        ${actions}
+      </div>
+    </article>`;
+  }
+
   const evidenceChips = buildEvidenceChips(diag)
     .map((chip) => `<span class="chip mono">${esc(chip)}</span>`)
     .join('');
-  const runCount = stat ? stat.runIds.size : 1;
-  const costText = stat && stat.pricedCount > 0 ? fmtMoney(stat.pricedCost, currency) : stat && stat.unpricedCount > 0 ? '未定价' : fmtMoney(null, currency);
-  const primarySpan = diag.spanIds[0] || '';
-  const missing = diag.missingEvidenceReason
-    ? `<p class="diag-missing">${icon('info', 13)}${esc(diag.missingEvidenceReason)}</p>`
-    : '';
-  return `<article class="diag-card is-${esc(diag.severity)}" data-diag-key="${escAttr(entry.key)}" data-rule="${escAttr(diag.ruleId)}">
+  const runMeta = [run.host, run.model, fmtMs(run.durationMs)].filter(Boolean).join(' · ');
+  return `<article class="diag-card is-${esc(diag.severity)} is-primary" data-diag-key="${escAttr(entry.key)}" data-rule="${escAttr(diag.ruleId)}">
     <div class="diag-top">
       ${severityBadge(diag.severity)}
       ${evidenceBadge(diag.evidenceKind)}
@@ -171,20 +225,21 @@ function renderDiagCard(entry, stat, currency) {
     </div>
     <h3 class="diag-title">${esc(diag.title)}</h3>
     <p class="diag-summary">${esc(diag.summary)}</p>
+    <div class="diag-run-context">
+      <span class="diag-run-label">${icon('play', 12)}所属运行</span>
+      <strong class="diag-run-title">${esc(run.title)}</strong>
+      <span class="diag-run-meta mono">${esc(runMeta)}</span>
+    </div>
     <div class="diag-evidence">${evidenceChips}</div>
     ${missing}
     <div class="diag-foot">
-      <span class="diag-impact">${icon('activity', 13)}影响 <strong class="num">${runCount}</strong> 次运行<span class="dot-sep" aria-hidden="true">·</span>关联运行费用 <strong class="num">${esc(costText)}</strong><span class="dot-sep" aria-hidden="true">·</span>代表运行 <span class="diag-run-title">${esc(run.title)}</span></span>
-      <span class="diag-actions">
-        <button class="btn btn-sm btn-ghost" type="button" data-action="mute-diag" data-key="${escAttr(entry.key)}" title="静音仅隐藏展示，不删除证据">${icon('bell-off', 13)}静音</button>
-        <button class="btn btn-sm btn-ghost" type="button" data-action="to-eval" data-key="${escAttr(entry.key)}">${icon('flag', 13)}转为回归</button>
-        <button class="btn btn-sm btn-primary" type="button" data-action="open-evidence" data-run="${escAttr(run.id)}" data-span="${escAttr(primarySpan)}" data-key="${escAttr(entry.key)}">直达现场${icon('arrow-right', 13)}</button>
-      </span>
+      <span class="diag-impact">${icon('activity', 13)}影响 <strong class="num">${runCount}</strong> 次运行<span class="dot-sep" aria-hidden="true">·</span>关联运行费用 <strong class="num">${esc(costText)}</strong></span>
+      ${actions}
     </div>
   </article>`;
 }
 
-function renderDiagnosticsEmpty(mutedCount) {
+function renderDiagnosticsEmpty(mutedCount, rangeRuns = [], range = 'today') {
   if (mutedCount > 0) {
     return `<div class="empty-state" data-empty="no-diagnostics">
       <span class="empty-icon is-ok">${icon('check', 22)}</span>
@@ -195,10 +250,23 @@ function renderDiagnosticsEmpty(mutedCount) {
       </div>
     </div>`;
   }
+  if (Array.isArray(rangeRuns) && rangeRuns.length === 0) {
+    const fallbackRange = range === 'today' ? '7d' : '30d';
+    const fallbackLabel = fallbackRange === '7d' ? '近 7 天' : '近 30 天';
+    return `<div class="empty-state" data-empty="no-runs">
+    <span class="empty-icon">${icon('activity', 22)}</span>
+    <h3 class="empty-title">当前时间窗口暂无运行数据</h3>
+    <p class="empty-desc">这个时间窗口内还没有上报的运行记录，因此无法产生诊断。可以扩大时间窗口查看，或前往「接入与治理」检查采集器。</p>
+    <div class="empty-actions">
+      <button class="btn btn-primary" type="button" data-action="set-range" data-range="${fallbackRange}">${icon('rotate-ccw', 14)}切换到${fallbackLabel}</button>
+      <button class="btn" type="button" data-action="nav" data-view="connect">${icon('terminal', 14)}检查采集器</button>
+    </div>
+  </div>`;
+  }
   return `<div class="empty-state" data-empty="no-diagnostics">
     <span class="empty-icon is-ok">${icon('shield', 22)}</span>
     <h3 class="empty-title">暂无待处理诊断</h3>
-    <p class="empty-desc">当前时间窗口内 4 类确定性规则均未命中：没有重复失败循环、长耗时瓶颈、返回体超限或不完整 Trace。可切换时间窗口或查看最近运行。</p>
+    <p class="empty-desc">当前时间窗口内 ${rangeRuns.length} 次运行均未命中 4 类确定性规则：没有重复失败循环、长耗时瓶颈、返回体超限或不完整 Trace。可切换时间窗口或查看最近运行。</p>
     <div class="empty-actions">
       <button class="btn" type="button" data-action="nav" data-view="traces">${icon('eye', 14)}查看轨迹调试</button>
     </div>
@@ -226,7 +294,9 @@ export function renderOverview({ project, state = {}, projects = [] } = {}) {
   const delta = metricDelta(metrics);
   const mutedCount = mutedEntries.length;
 
-  const diagCards = activeEntries.map((entry) => renderDiagCard(entry, ruleStats.get(entry.diag.ruleId), currency)).join('');
+  const [primaryEntry, ...restEntries] = activeEntries;
+  const primaryCard = primaryEntry ? renderDiagCard(primaryEntry, ruleStats.get(primaryEntry.diag.ruleId), currency, { primary: true }) : '';
+  const compactCards = restEntries.map((entry) => renderDiagCard(entry, ruleStats.get(entry.diag.ruleId), currency)).join('');
   const mutedBanner =
     mutedCount > 0
       ? `<div class="diag-banner" data-testid="muted-banner">
@@ -235,7 +305,10 @@ export function renderOverview({ project, state = {}, projects = [] } = {}) {
         </div>`
       : '';
 
-  const inboxBody = activeEntries.length === 0 ? renderDiagnosticsEmpty(mutedCount) : `<div class="diag-list">${diagCards}</div>`;
+  const inboxBody =
+    activeEntries.length === 0
+      ? renderDiagnosticsEmpty(mutedCount, rangeRuns, state.range || 'today')
+      : `<div class="diag-list">${primaryCard}${compactCards ? `<div class="diag-compact-list" aria-label="其余待处理诊断">${compactCards}</div>` : ''}</div>`;
 
   const rangeButtons = [
     ['today', '今天'],
@@ -251,7 +324,7 @@ export function renderOverview({ project, state = {}, projects = [] } = {}) {
   const costValue = metrics.totalCost === null && metrics.total === 0 ? '—' : metrics.totalCost === null ? '未定价' : fmtMoney(metrics.totalCost, currency);
 
   return `<div class="page" data-page="overview">
-    <header class="page-head">
+    <header class="page-head overview-head">
       <div class="page-head-text">
         <h1 class="page-title">${esc(project.name)}<span class="page-title-sep" aria-hidden="true">·</span><span class="page-title-sub">运行总览</span></h1>
         <p class="page-desc">${esc(project.subtitle || '仅采集结构化元数据，默认零正文；先看诊断收件箱，再进入现场核对 Span 证据。')}</p>
@@ -262,7 +335,7 @@ export function renderOverview({ project, state = {}, projects = [] } = {}) {
       </div>
     </header>
 
-    <section class="metric-strip panel" aria-label="核心运行指标">
+    <section class="metric-strip panel is-compact" aria-label="核心运行指标">
       <div class="metric-cell metric-main">
         <div class="metric-label">运行健康趋势<span class="metric-window">最近 ${metrics.total} 次运行</span></div>
         <div class="metric-main-row">
@@ -300,10 +373,10 @@ export function renderOverview({ project, state = {}, projects = [] } = {}) {
 
     <div class="overview-grid">
       <section class="panel diag-panel" aria-label="诊断收件箱">
-        <div class="panel-head">
+        <div class="panel-head diag-panel-head">
           <div>
             <h2 class="panel-title">${icon('activity', 15)}诊断收件箱<span class="count-pill ${activeEntries.length > 0 ? 'is-danger' : ''}" id="inboxCount">${activeEntries.length} 待处理</span></h2>
-            <p class="panel-sub">4 类确定性规则实时计算 · 观测事实与启发推断清晰分级 · 证据可直达 Span</p>
+            <p class="panel-sub">先处理首条命中异常，可直接定位到失败步骤 · 观测事实与启发推断清晰分级</p>
           </div>
           <span class="panel-meta">${mutedCount > 0 ? `已静音 ${mutedCount}` : '规则引擎 · 零外部模型依赖'}</span>
         </div>

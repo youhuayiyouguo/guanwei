@@ -181,6 +181,66 @@ async function checkTouchTargets(page, label) {
   assert(tooSmall.length === 0, `${label} 触控热区小于 44×44: ${JSON.stringify(tooSmall)}`);
 }
 
+const assertEq = (actual, expected, message) => assert(actual === expected, message);
+const assertDeep = (actual, expected, message) => assert(JSON.stringify(actual) === JSON.stringify(expected), `${message} :: actual=${JSON.stringify(actual)} expected=${JSON.stringify(expected)}`);
+
+async function injectActionProbe(page, dataset) {
+  await page.evaluate(`(() => {
+    document.querySelectorAll('[data-__gw_probe]').forEach((n) => n.remove());
+    const fake = document.createElement('button');
+    fake.type = 'button';
+    fake.dataset.action = 'open-evidence';
+    fake.setAttribute('data-__gw_probe', '1');
+    Object.entries(${JSON.stringify(dataset)}).forEach(([key, value]) => { fake.dataset[key] = value; });
+    fake.textContent = 'probe';
+    document.body.appendChild(fake);
+  })()`);
+  await delay(40);
+  await page.evaluate(`document.querySelector('[data-__gw_probe]').click()`);
+  await delay(260);
+  await page.evaluate(`document.querySelectorAll('[data-__gw_probe]').forEach((n) => n.remove())`);
+}
+
+async function assertTouchSpacing(page, selectors, label) {
+  const issues = await page.evaluate(`(() => {
+    const out = [];
+    for (const sel of ${JSON.stringify(selectors)}) {
+      for (const container of document.querySelectorAll(sel)) {
+        const kids = Array.from(container.querySelectorAll('button, select, input, a[href]')).filter((el) => {
+          if (el.closest('.hidden') || el.closest('.sidebar')) return false;
+          const style = getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') return false;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) return false;
+          return true;
+        });
+        const rects = kids.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { text: (el.getAttribute('aria-label') || el.textContent || el.id || '').trim().slice(0, 16), l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height };
+        });
+        for (let i = 0; i < rects.length; i += 1) {
+          const a = rects[i];
+          if (a.w + 0.5 < 44 || a.h + 0.5 < 44) out.push({ type: 'size', sel, text: a.text, w: Math.round(a.w), h: Math.round(a.h) });
+          for (let j = i + 1; j < rects.length; j += 1) {
+            const b = rects[j];
+            const vOverlap = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+            const hOverlap = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+            if (vOverlap > 1) {
+              const gap = Math.max(b.l - a.r, a.l - b.r);
+              if (gap < 8) out.push({ type: 'gap', sel, pair: [a.text, b.text], gap: Math.round(gap) });
+            } else if (hOverlap > 1) {
+              const gap = Math.max(b.t - a.b, a.t - b.b);
+              if (gap < 8) out.push({ type: 'gap', sel, pair: [a.text, b.text], gap: Math.round(gap) });
+            }
+          }
+        }
+      }
+    }
+    return out;
+  })()`);
+  assert(issues.length === 0, `${label} 触控目标需 >=44x44 且间隔 >=8px: ${JSON.stringify(issues)}`);
+}
+
 async function main() {
   console.log('观微 E2E 启动中…');
   const preview = createPreviewServer({ port: 0 });
@@ -814,7 +874,9 @@ async function main() {
       const viewports = [
         [1440, 900],
         [1024, 768],
-        [390, 844]
+        [768, 1024],
+        [390, 844],
+        [375, 812]
       ];
       for (const [width, height] of viewports) {
         await page.setViewport(width, height);
@@ -854,8 +916,11 @@ async function main() {
               });
               assert(spacing1024.gap >= 12, `1024×768 主指标徽章与折线间距不足: ${spacing1024.gap}px`);
             }
-            if (width === 390) {
-              await checkTouchTargets(page, `390 ${theme} ${view}`);
+            if (width === 768) {
+              await checkTouchTargets(page, `768 ${theme} ${view}`);
+            }
+            if (width === 390 || width === 375) {
+              await checkTouchTargets(page, `${width} ${theme} ${view}`);
               if (view === 'overview') {
                 const mobileFirstFold = await page.evaluate(() => {
                   window.scrollTo(0, 0);
@@ -940,6 +1005,308 @@ async function main() {
       await page.send('Emulation.setEmulatedMedia', { features: [] }, page.sessionId);
       assert(reduced.animationDuration !== 'missing', '应存在宿主心跳指示元素');
       assert(/^(0s|0\.001ms|0\.000001s|1e-06s)$/.test(reduced.animationDuration) || parseFloat(reduced.animationDuration) < 0.01, `reduced-motion 应关闭动画，实际 ${reduced.animationDuration}`);
+    });
+
+    await step('[AC-007.2/008.2] 首要诊断唯一突出、第 1/2/3 次证据同步、切换运行清除旧定位', async () => {
+      await page.setViewport(1440, 900);
+      await page.goto(baseUrl);
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await delay(220);
+      await ensureLightTheme(page);
+      await delay(100);
+      const ov = await page.evaluate(() => ({
+        primary: document.querySelectorAll('.diag-card.is-primary').length,
+        compact: document.querySelectorAll('.diag-card.is-compact').length,
+        total: document.querySelectorAll('.diag-card').length,
+        title: document.querySelector('.diag-card.is-primary .diag-title')?.textContent.trim() || '',
+        runCtx: document.querySelector('.diag-card.is-primary .diag-run-context')?.textContent.replace(/\s+/g, ' ').trim() || '',
+        cta: document.querySelector('.diag-card.is-primary .diag-jump-btn')?.textContent.trim() || '',
+        factBadges: document.querySelectorAll('.diag-card .badge-fact').length,
+        order: Array.from(document.querySelectorAll('.diag-card')).map((c) => c.dataset.rule)
+      }));
+      assertEq(ov.primary, 1, '总览应仅有一张首要诊断卡');
+      assertEq(ov.total, 3, '默认项目今天应展示 3 条待处理诊断');
+      assertEq(ov.compact, 2, '其余诊断应折叠为紧凑行');
+      assert(ov.title.includes('edit_file 连续失败 3 次'), '首要诊断应为严重度最高的重复失败循环');
+      assert(ov.runCtx.includes('修复支付回调幂等校验并发锁'), '首要卡应突出所属运行');
+      assert(ov.cta.includes('直达现场'), '首要卡主操作应为直达现场');
+      assertEq(ov.factBadges, 1, '重复的观测事实徽章只应在首要卡出现一次');
+      assertDeep(ov.order, ['REPEAT_FAILURE_LOOP', 'LARGE_PAYLOAD', 'SLOW_BOTTLENECK'], '诊断排序应沿用严重度/影响/时间');
+
+      await page.click('.diag-card.is-primary .diag-jump-btn');
+      await delay(260);
+      const step1 = await page.evaluate(() => ({
+        selected: document.querySelector('.trace-row.is-selected')?.dataset.spanId || '',
+        highlight: document.querySelector('.trace-row.is-highlight')?.dataset.spanId || '',
+        located: (document.body.innerText.match(/已定位/g) || []).length,
+        currentBtns: Array.from(document.querySelectorAll('.evidence-btn.is-current')).map((b) => b.textContent.trim()),
+        btnCount: document.querySelectorAll('.evidence-btn').length,
+        tags: Array.from(document.querySelectorAll('.trace-row.is-evidence')).map((r) => r.textContent),
+        insp: document.getElementById('inspectorPanel')?.textContent || ''
+      }));
+      assert(step1.selected === 'sp_cc_05' && step1.highlight === 'sp_cc_05', '单击直达应默认选中首条关联证据');
+      assertEq(step1.btnCount, 3, '连续失败三次应提供三个可直接点选的证据按钮');
+      assertDeep(step1.currentBtns, ['第 1 次']);
+      assertEq(step1.located, 1, '只有当前项标为已定位');
+      assert(step1.tags.some((t) => t.includes('第 1 次，共 3 次')) && step1.tags.some((t) => t.includes('第 2 次，共 3 次')) && step1.tags.some((t) => t.includes('第 3 次，共 3 次')), '三次失败步骤均应显示第 N 次，共 3 次');
+      assert(step1.insp.includes('第 1 次，共 3 次') && step1.insp.includes('TS2345'), '详情抽屉应同步当前证据序号与错误摘要');
+
+      await page.click('.evidence-btn[data-span-id="sp_cc_06"]');
+      await delay(220);
+      const step2 = await page.evaluate(() => ({
+        selected: document.querySelector('.trace-row.is-selected')?.dataset.spanId || '',
+        highlight: document.querySelector('.trace-row.is-highlight')?.dataset.spanId || '',
+        locatedRows: Array.from(document.querySelectorAll('.trace-row')).filter((r) => r.textContent.includes('已定位')).map((r) => r.dataset.spanId),
+        currentBtns: Array.from(document.querySelectorAll('.evidence-btn.is-current')).map((b) => b.textContent.trim()),
+        locatedTextCount: (document.body.innerText.match(/已定位/g) || []).length,
+        insp: document.getElementById('inspectorPanel')?.textContent || ''
+      }));
+      assert(step2.selected === 'sp_cc_06' && step2.highlight === 'sp_cc_06', '点击第 2 次应切换选中与高亮');
+      assertDeep(step2.locatedRows, ['sp_cc_06'], '切换后只有当前项标为已定位，旧行不得残留');
+      assertEq(step2.locatedTextCount, 1, '页面仅出现一处已定位');
+      assertDeep(step2.currentBtns, ['第 2 次']);
+      assert(step2.insp.includes('第 2 次，共 3 次') && step2.insp.includes('未检查上游接口类型直接重试修改'), '时间轴切换后详情应同步第 2 次摘要');
+
+      await page.click('.evidence-btn[data-span-id="sp_cc_07"]');
+      await delay(200);
+      assert(await page.evaluate(() => document.querySelector('.trace-row.is-selected')?.dataset.spanId === 'sp_cc_07' && document.querySelector('.trace-row.is-highlight')?.dataset.spanId === 'sp_cc_07' && (document.body.innerText.match(/已定位/g) || []).length === 1), '第 3 次证据同样应可直接点选且唯一已定位');
+
+      await page.evaluate(() => {
+        const sel = document.getElementById('traceRunSelect');
+        sel.value = 'run_cc_points_02';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await delay(240);
+      const switchedRun = await page.evaluate(() => ({
+        selected: document.querySelector('.trace-row.is-selected')?.dataset.spanId || '',
+        highlight: document.querySelector('.trace-row.is-highlight')?.dataset.spanId || '',
+        locatedText: (document.body.innerText.match(/已定位/g) || []).length,
+        insp: document.getElementById('inspectorPanel')?.textContent || ''
+      }));
+      assert(switchedRun.selected === 'sp_pt_05', '切换运行后应默认选中新运行首条证据');
+      assertEq(switchedRun.highlight, '', '切换运行应清除旧定位高亮');
+      assertEq(switchedRun.locatedText, 0, '切换运行后旧已定位文案必须清除');
+      assert(switchedRun.insp.includes('mcp:query_schema_explain'), '详情应同步新运行证据');
+
+      await page.evaluate(() => {
+        const sel = document.getElementById('traceRunSelect');
+        sel.value = 'run_cc_lock_01';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await delay(220);
+      assert(await page.evaluate(() => !document.querySelector('.trace-row.is-highlight') && (document.body.innerText.match(/已定位/g) || []).length === 0 && document.querySelector('.trace-row.is-selected')?.dataset.spanId === 'sp_cc_05'), '切回运行后旧定位不复活，仅默认选中首条证据');
+      await page.click('.trace-row[data-span-id="sp_cc_07"]');
+      await delay(200);
+      assert(await page.evaluate(() => document.querySelector('.trace-row.is-selected')?.dataset.spanId === 'sp_cc_07' && document.querySelector('.trace-row.is-highlight')?.dataset.spanId === 'sp_cc_07' && (document.body.innerText.match(/已定位/g) || []).length === 1), '手动点选步骤后只有当前行标为已定位');
+      await page.click('[data-action="nav"][data-view="overview"]');
+      await delay(200);
+      assertEq(await page.evaluate(() => document.getElementById('runsCount')?.textContent?.trim()), '4 / 4', '从轨迹返回总览后最近运行计数应恢复 4 / 4');
+      assertEq(await page.evaluate(() => document.querySelectorAll('.diag-card').length), 3, '返回总览后待处理诊断保持 3 条');
+    });
+
+    await step('[AC-008.2] 证据缺失、未知运行的安全退路与查看原轨迹', async () => {
+      await page.setViewport(1440, 900);
+      await page.evaluate(() => { const nav = document.querySelector('[data-action="nav"][data-view="overview"]'); if (nav) nav.click(); });
+      await delay(180);
+      await ensureLightTheme(page);
+
+      await injectActionProbe(page, { run: 'run_missing_999', span: 'sp_cc_05' });
+      const unknown = await page.evaluate(() => ({
+        page: document.querySelector('[data-page]')?.dataset.page || '',
+        toast: document.getElementById('toast')?.classList.contains('hidden') ? '' : document.getElementById('toast')?.textContent || ''
+      }));
+      assertEq(unknown.page, 'overview', '运行不存在时应停留总览');
+      assert(unknown.toast.includes('未找到对应运行记录'), '运行不存在时应给出明确提示');
+
+      await page.evaluate(() => { document.querySelector('[data-action="nav"][data-view="overview"]')?.click(); });
+      await delay(180);
+      await injectActionProbe(page, { run: 'run_cc_lock_01', span: 'sp_missing_xyz' });
+      const missing = await page.evaluate(() => ({
+        page: document.querySelector('[data-page]')?.dataset.page || '',
+        alert: document.querySelector('[data-testid="missing-evidence-alert"]')?.textContent || '',
+        selected: document.querySelectorAll('.trace-row.is-selected').length,
+        highlighted: document.querySelectorAll('.trace-row.is-highlight').length,
+        locatedText: (document.body.innerText.match(/已定位/g) || []).length,
+        rows: document.querySelectorAll('.trace-row').length,
+        insp: document.getElementById('inspectorPanel')?.textContent || '',
+        rawBtn: Boolean(document.querySelector('[data-testid="missing-evidence-alert"] [data-action="view-raw-trace"]'))
+      }));
+      assertEq(missing.page, 'traces');
+      assert(missing.alert.includes('sp_missing_xyz') && missing.alert.includes('不会自动选中或标记其他步骤'), '证据缺失应明确提示且不误标');
+      assert(missing.rawBtn, '应提供查看原轨迹入口');
+      assertEq(missing.selected + missing.highlighted + missing.locatedText, 0, '证据缺失时禁止选中/高亮/误标其他步骤');
+      assertEq(missing.rows, 9, '原轨迹步骤仍应完整可见');
+      assert(missing.insp.includes('证据步骤缺失'), '详情区应说明证据缺失');
+
+      await page.click('[data-testid="missing-evidence-alert"] [data-action="view-raw-trace"]');
+      await delay(200);
+      const raw = await page.evaluate(() => ({
+        notice: document.querySelector('[data-testid="raw-trace-notice"]')?.textContent || '',
+        selected: document.querySelectorAll('.trace-row.is-selected').length,
+        highlighted: document.querySelectorAll('.trace-row.is-highlight').length
+      }));
+      assert(raw.notice.includes('原轨迹视图'), '应进入原轨迹视图提示');
+      assertEq(raw.selected + raw.highlighted, 0, '原轨迹视图不得自动选中或高亮步骤');
+      await page.click('.trace-row[data-span-id="sp_cc_05"]');
+      await delay(200);
+      assert(await page.evaluate(() => document.querySelector('.trace-row.is-selected')?.dataset.spanId === 'sp_cc_05' && document.querySelector('.trace-row.is-highlight')?.dataset.spanId === 'sp_cc_05'), '原轨迹中仍可手动点选步骤恢复定位');
+
+      await page.evaluate(() => { document.querySelector('[data-action="nav"][data-view="overview"]')?.click(); });
+      await delay(180);
+      await injectActionProbe(page, { run: 'run_cc_lock_01', span: '' });
+      const emptySpan = await page.evaluate(() => ({
+        alert: document.querySelector('[data-testid="missing-evidence-alert"]')?.textContent || '',
+        selected: document.querySelectorAll('.trace-row.is-selected').length
+      }));
+      assert(emptySpan.alert.includes('（未提供）'), '空证据步骤也应明确提示');
+      assertEq(emptySpan.selected, 0, '空证据步骤不得回退选中其他步骤');
+    });
+
+    await step('[AC-5] 五视口证据键盘焦点和两页控件尺寸（含折下和空态）', async () => {
+      for (const [width, height] of [[375, 812], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+        await page.setViewport(width, height);
+        await page.evaluate(() => localStorage.clear());
+        await page.goto(baseUrl);
+        await delay(220);
+        await page.click('[data-action="set-status"][data-status="warn"]');
+        await assertTouchSpacing(page, ['.top-actions', '.diag-actions', '.run-filters', '.runs-list'], width + ' 总览');
+        await page.click('#clearFiltersBtn');
+        await page.click('.diag-card.is-primary .diag-jump-btn');
+        await delay(180);
+        await assertTouchSpacing(page, ['.trace-head-actions', '.evidence-nav', '.trace-list', '.insp-tabs'], width + ' 轨迹');
+        await page.evaluate(() => document.querySelector('.evidence-btn[data-span-id="sp_cc_06"]').focus());
+        await page.pressKey('Enter');
+        assert(await page.evaluate(() => document.activeElement.matches('.evidence-btn.is-current[data-span-id="sp_cc_06"]')),
+          width + ' Enter 后焦点应保留在已选中的第 2 次');
+        await page.pressKey('Tab');
+        assert(await page.evaluate(() => document.activeElement.matches('.evidence-btn[data-span-id="sp_cc_07"]')),
+          width + ' Tab 应到第 3 次');
+        await page.click('#demoEmptyBtn');
+        await delay(180);
+        assertEq(await page.evaluate(() => document.querySelectorAll('.sdk-quick .sdk-chip').length), 6, '空态 SDK 入口');
+        await assertTouchSpacing(page, ['.sdk-quick', '.empty-actions'], width + ' 演示空态');
+      }
+    });
+
+    await step('[AC-007.5/008.2] 375×812、390×844 首屏主操作与跳转摘要、768×1024 摘要常驻、触控 44px/8px', async () => {
+      for (const [width, height] of [[390, 844], [375, 812]]) {
+        await page.setViewport(width, height);
+        await page.goto(baseUrl);
+        await page.evaluate(() => localStorage.clear());
+        await page.reload();
+        await delay(220);
+        await ensureLightTheme(page);
+        await delay(100);
+        const cta = await page.evaluate(() => {
+          window.scrollTo(0, 0);
+          const el = document.querySelector('.diag-card.is-primary .diag-jump-btn');
+          const r = el.getBoundingClientRect();
+          return { text: el.textContent.trim(), top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight };
+        });
+        assert(cta.text.includes('直达现场'), `移动端首要主操作应为直达现场`);
+        assert(cta.top >= 0 && cta.bottom <= cta.vh, `${width}×${height} 首屏应完整显示主操作：${JSON.stringify(cta)}`);
+        await assertTouchSpacing(page, ['.top-actions', '.overview-head .head-actions', '.diag-card.is-primary .diag-actions', '.diag-card.is-compact .diag-actions'], `${width} 总览触控`);
+
+        await page.click('.diag-card.is-primary .diag-jump-btn');
+        await delay(260);
+        const first = await page.evaluate(() => {
+          const card = document.querySelector('[data-testid="mobile-focus-card"]');
+          const sel = document.querySelector('.trace-row.is-selected');
+          const cr = card.getBoundingClientRect();
+          const sr = sel.getBoundingClientRect();
+          return {
+            scrollY: window.scrollY,
+            focusDisplay: getComputedStyle(card).display,
+            focusTop: Math.round(cr.top), focusBottom: Math.round(cr.bottom),
+            focusText: card.textContent.replace(/\s+/g, ' ').trim(),
+            selId: sel.dataset.spanId,
+            selTop: Math.round(sr.top), selBottom: Math.round(sr.bottom),
+            vh: window.innerHeight
+          };
+        });
+        assertEq(first.scrollY, 0, '跳转后应回到页面顶部，无需手动滚动');
+        assertEq(first.focusDisplay, 'flex', '移动端应展示当前选中摘要卡');
+        assert(first.focusTop >= 0 && first.focusBottom <= first.vh, `${width} 摘要卡应完整位于首屏`);
+        assert(first.focusText.includes('edit_file: payment_lock.ts (第 1 次)') && first.focusText.includes('TS2345') && first.focusText.includes('第 1 次，共 3 次'), `移动端摘要卡应清晰展示选中步骤与错误摘要: ${first.focusText}`);
+        assert(first.selId === 'sp_cc_05' && first.selTop >= 0 && first.selBottom <= first.vh, `${width} 首屏应同时完整露出选中的失败步骤行: ${JSON.stringify(first)}`);
+        await assertTouchSpacing(page, ['.trace-head-actions', '.evidence-nav'], `${width} 轨迹触控`);
+
+        await page.click('.evidence-btn[data-span-id="sp_cc_06"]');
+        await delay(220);
+        const second = await page.evaluate(() => {
+          const card = document.querySelector('[data-testid="mobile-focus-card"]');
+          const cr = card.getBoundingClientRect();
+          return {
+            selected: document.querySelector('.trace-row.is-selected')?.dataset.spanId || '',
+            highlight: document.querySelector('.trace-row.is-highlight')?.dataset.spanId || '',
+            located: (document.body.innerText.match(/已定位/g) || []).length,
+            focusTop: Math.round(cr.top), focusBottom: Math.round(cr.bottom), vh: window.innerHeight,
+            focusText: card.textContent.replace(/\s+/g, ' ').trim()
+          };
+        });
+        assert(second.selected === 'sp_cc_06' && second.highlight === 'sp_cc_06' && second.located === 1, '移动端切换证据后仅当前项已定位');
+        assert(second.focusTop >= 0 && second.focusBottom <= second.vh && second.focusText.includes('第 2 次，共 3 次') && second.focusText.includes('TS2345'), '移动端切换证据后摘要仍清晰可见');
+      }
+
+      await page.setViewport(768, 1024);
+      await page.goto(baseUrl);
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await delay(220);
+      await ensureLightTheme(page);
+      await delay(100);
+      const ov768 = await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        const el = document.querySelector('.diag-card.is-primary .diag-jump-btn');
+        const r = el.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight, hScroll: document.documentElement.scrollWidth > window.innerWidth + 1 };
+      });
+      assert(ov768.top >= 0 && ov768.bottom <= ov768.vh, `768×1024 首屏应完整显示主操作: ${JSON.stringify(ov768)}`);
+      assertEq(ov768.hScroll, false, '768×1024 总览不得横向滚动');
+      await page.click('.diag-card.is-primary .diag-jump-btn');
+      await delay(260);
+      const t768 = await page.evaluate(() => {
+        const insp = document.getElementById('inspectorPanel');
+        const r = insp.getBoundingClientRect();
+        return {
+          selected: document.querySelector('.trace-row.is-selected')?.dataset.spanId || '',
+          highlight: document.querySelector('.trace-row.is-highlight')?.dataset.spanId || '',
+          rows: document.querySelectorAll('.trace-row').length,
+          inspTop: Math.round(r.top), inspBottom: Math.round(r.bottom), inspVisible: Math.round(Math.max(0, Math.min(innerHeight, r.bottom) - Math.max(0, r.top))),
+          inspText: insp.textContent.replace(/\s+/g, ' ').trim(),
+          hScroll: document.documentElement.scrollWidth > window.innerWidth + 1
+        };
+      });
+      assert(t768.selected === 'sp_cc_05' && t768.highlight === 'sp_cc_05', '768×1024 直达应选中首条证据');
+      assertEq(t768.rows, 9, '768×1024 完整时间轴 9 步可查');
+      assert(t768.inspTop >= 0 && t768.inspVisible >= 300, `768×1024 详情摘要应完整可见: ${JSON.stringify(t768)}`);
+      assert(t768.inspText.includes('第 1 次，共 3 次') && t768.inspText.includes('TS2345'), '768×1024 详情摘要应展示证据序号与错误');
+      assertEq(t768.hScroll, false, '768×1024 轨迹页不得横向滚动');
+
+      await page.click('.evidence-btn[data-span-id="sp_cc_06"]');
+      await delay(220);
+      const sw768 = await page.evaluate(() => {
+        const insp = document.getElementById('inspectorPanel');
+        const r = insp.getBoundingClientRect();
+        const sel = document.querySelector('.trace-row.is-selected');
+        const sr = sel.getBoundingClientRect();
+        return {
+          selected: sel.dataset.spanId,
+          highlight: document.querySelector('.trace-row.is-highlight')?.dataset.spanId || '',
+          locatedRows: Array.from(document.querySelectorAll('.trace-row')).filter((x) => x.textContent.includes('已定位')).map((x) => x.dataset.spanId),
+          rows: document.querySelectorAll('.trace-row').length,
+          inspVisible: Math.round(Math.max(0, Math.min(innerHeight, r.bottom) - Math.max(0, r.top))),
+          inspText: insp.textContent.replace(/\s+/g, ' ').trim(),
+          selTop: Math.round(sr.top), selBottom: Math.round(sr.bottom), vh: window.innerHeight
+        };
+      });
+      assert(sw768.selected === 'sp_cc_06' && sw768.highlight === 'sp_cc_06', '768×1024 切换证据后选中项保留');
+      assertDeep(sw768.locatedRows, ['sp_cc_06'], '768×1024 切换证据后仅当前项已定位');
+      assert(sw768.inspVisible >= 300 && sw768.inspText.includes('第 2 次，共 3 次') && sw768.inspText.includes('未检查上游接口类型直接重试修改'), '768×1024 切换证据后摘要仍可见且同步');
+      assertEq(sw768.rows, 9, '768×1024 切换证据后完整时间轴仍可查');
+      assert(sw768.selTop >= 0 && sw768.selBottom <= sw768.vh, '768×1024 选中的失败步骤应在视口内');
+      await assertTouchSpacing(page, ['.trace-head-actions', '.evidence-nav'], '768 轨迹触控');
     });
 
     await step('[AC-010.2] 全流程 0 console error / 0 pageerror / 0 外链请求', async () => {
