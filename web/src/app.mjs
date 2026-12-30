@@ -233,7 +233,9 @@ function selectSpan(spanId, options = {}) {
   state.rawTraceView = false;
   // 整体重渲染调用树/诊断与证据导航/详情，保证三者同步且只有当前项标为「已定位」。
   if (main) main.innerHTML = renderTraces({ project, state, projects: state.projectList });
-  if (options.focusRow) {
+  if (options.focusControl) {
+    main?.querySelector(`.${options.focusControl}[data-span-id="${CSS.escape(spanId)}"]`)?.focus({ preventScroll: true });
+  } else if (options.focusRow) {
     const selectedRow = document.querySelector('.trace-row.is-selected');
     if (selectedRow) selectedRow.focus({ preventScroll: false });
   }
@@ -807,7 +809,9 @@ function handleAction(action, target) {
       toast('已清空筛选条件');
       break;
     case 'select-span':
-      selectSpan(target.dataset.spanId, { focusRow: false });
+      selectSpan(target.dataset.spanId, {
+        focusControl: ['evidence-btn', 'diag-chip', 'trace-row'].find(name => target.classList.contains(name))
+      });
       break;
     case 'view-raw-trace': {
       state.selectedRunId = target.dataset.run || state.selectedRunId;

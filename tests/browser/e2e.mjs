@@ -212,7 +212,6 @@ async function assertTouchSpacing(page, selectors, label) {
           if (style.display === 'none' || style.visibility === 'hidden') return false;
           const r = el.getBoundingClientRect();
           if (r.width === 0 || r.height === 0) return false;
-          if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) return false;
           return true;
         });
         const rects = kids.map((el) => {
@@ -1162,6 +1161,32 @@ async function main() {
       }));
       assert(emptySpan.alert.includes('（未提供）'), '空证据步骤也应明确提示');
       assertEq(emptySpan.selected, 0, '空证据步骤不得回退选中其他步骤');
+    });
+
+    await step('[AC-5] 五视口证据键盘焦点和两页控件尺寸（含折下和空态）', async () => {
+      for (const [width, height] of [[375, 812], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+        await page.setViewport(width, height);
+        await page.evaluate(() => localStorage.clear());
+        await page.goto(baseUrl);
+        await delay(220);
+        await page.click('[data-action="set-status"][data-status="warn"]');
+        await assertTouchSpacing(page, ['.top-actions', '.diag-actions', '.run-filters', '.runs-list'], width + ' 总览');
+        await page.click('#clearFiltersBtn');
+        await page.click('.diag-card.is-primary .diag-jump-btn');
+        await delay(180);
+        await assertTouchSpacing(page, ['.trace-head-actions', '.evidence-nav', '.trace-list', '.insp-tabs'], width + ' 轨迹');
+        await page.evaluate(() => document.querySelector('.evidence-btn[data-span-id="sp_cc_06"]').focus());
+        await page.pressKey('Enter');
+        assert(await page.evaluate(() => document.activeElement.matches('.evidence-btn.is-current[data-span-id="sp_cc_06"]')),
+          width + ' Enter 后焦点应保留在已选中的第 2 次');
+        await page.pressKey('Tab');
+        assert(await page.evaluate(() => document.activeElement.matches('.evidence-btn[data-span-id="sp_cc_07"]')),
+          width + ' Tab 应到第 3 次');
+        await page.click('#demoEmptyBtn');
+        await delay(180);
+        assertEq(await page.evaluate(() => document.querySelectorAll('.sdk-quick .sdk-chip').length), 6, '空态 SDK 入口');
+        await assertTouchSpacing(page, ['.sdk-quick', '.empty-actions'], width + ' 演示空态');
+      }
     });
 
     await step('[AC-007.5/008.2] 375×812、390×844 首屏主操作与跳转摘要、768×1024 摘要常驻、触控 44px/8px', async () => {

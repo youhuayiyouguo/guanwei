@@ -332,7 +332,7 @@ class CdpPage {
     };
     const info = map[key] || { code: key, keyCode: 0 };
     const base = { key, code: info.code, windowsVirtualKeyCode: info.keyCode, nativeVirtualKeyCode: info.keyCode, modifiers };
-    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base }, this.sessionId);
+    await this.send('Input.dispatchKeyEvent', { ...(key === 'Enter' ? { type: 'keyDown', text: '\r' } : { type: 'rawKeyDown' }), ...base }, this.sessionId);
     if (key.length === 1 && !modifiers) {
       await this.send('Input.dispatchKeyEvent', { type: 'char', text: key, ...base }, this.sessionId);
     }
