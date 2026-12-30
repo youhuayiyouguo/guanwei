@@ -161,6 +161,34 @@ test('[AC-007.3] 组合筛选逻辑与局部渲染行内容正确', () => {
   assert.equal(rows.includes('重构会员积分对账定时任务'), false);
   assert.equal(renderRunCount({ project: PROJECT, state: makeState() }), '4 / 4');
   assert.ok(buildSparkline([1, 2, 3]).includes('polyline'));
+
+  const initialOverview = renderOverview({ project: PROJECT, state: makeState(), projects: DATASET.projects });
+  assert.ok(initialOverview.includes('id="runsCount">4 / 4</span>'), '总览初始渲染应直接输出 4 / 4 而非占位符 —');
+  const orderOverview = renderOverview({
+    project: ORDER_PROJECT,
+    state: makeState({ projectId: ORDER_PROJECT.id }),
+    projects: DATASET.projects
+  });
+  const expectedOrderCount = renderRunCount({ project: ORDER_PROJECT, state: makeState({ projectId: ORDER_PROJECT.id }) });
+  assert.ok(orderOverview.includes(`id="runsCount">${expectedOrderCount}</span>`), '切项目后最近运行计数应立即同步');
+});
+
+test('[AC-007.2] 总览 3 条 Sparkline 按时间升序（左旧右新）绘制趋势', () => {
+  const html = renderOverview({ project: PROJECT, state: makeState(), projects: DATASET.projects });
+  const polylines = [...html.matchAll(/<polyline class="spark-line" points="([^"]+)"><\/polyline>/g)].map((m) => m[1]);
+  assert.equal(polylines.length, 3, '总览指标条应包含健康、耗时、费用 3 条 sparkline');
+  const parseEndpoints = (pts) => {
+    const coords = pts.trim().split(/\s+/).map((pair) => pair.split(',').map(Number));
+    return { firstY: coords[0][1], lastY: coords[coords.length - 1][1] };
+  };
+  // PROJECT today: 最旧 run_cc_otlp_04 (ok=100, 2320ms, ¥0.03) -> 最新 run_cc_lock_01 (error=28, 14200ms, ¥0.96)
+  // SVG y 轴向下增大：值越高 y 越小
+  const health = parseEndpoints(polylines[0]);
+  const duration = parseEndpoints(polylines[1]);
+  const cost = parseEndpoints(polylines[2]);
+  assert.ok(health.firstY < health.lastY, `健康趋势应左高(100)右低(28)，实际 firstY=${health.firstY}, lastY=${health.lastY}`);
+  assert.ok(duration.firstY > duration.lastY, `耗时趋势应左低(2.32s)右高(14.20s)，实际 firstY=${duration.firstY}, lastY=${duration.lastY}`);
+  assert.ok(cost.firstY > cost.lastY, `费用趋势应左低(0.03)右高(0.96)，实际 firstY=${cost.firstY}, lastY=${cost.lastY}`);
 });
 
 test('[AC-007.5] 渲染输出转义 XSS 且无内联事件/脚本/样式，CSS 含无障碍与响应式规则', () => {
@@ -283,6 +311,31 @@ test('[AC-008.3] 详情抽屉支持步骤摘要 / 基线对比 / 协议元数据
   assert.ok(compare.includes('波动区间'));
   assert.ok(compare.includes('n = 24'));
   assert.ok(compare.includes('±') || compare.includes('σ'));
+  // run_cc_lock_01: run.durationMs=14200 vs base.avgDurationMs=7400 => +92% (badge-danger)，不得误用单步 430ms 算出 -94%
+  assert.ok(compare.includes('+92%'), '端到端耗时变化率应按整次运行 14.20s vs 基线 7.40s 显示 +92%');
+  assert.equal(compare.includes('-94%'), false, '不得误用单步 Span 耗时计算端到端耗时变化率');
+  assert.ok(/端到端耗时<\/span><span class="badge badge-danger badge-xs">\+92%<\/span>/.test(compare), '耗时恶化 >10% 应标红 badge-danger');
+  assert.ok(compare.includes('¥0.31 → ¥0.96'), 'CNY 模式下单次估算费用应显示人民币');
+
+  const compareUsd = renderTracesInspector({
+    project: PROJECT,
+    state: makeState({ inspectorTab: 'compare', currency: 'USD' })
+  });
+  assert.ok(compareUsd.includes('$0.04 → $0.13'), '切换 USD 后基线对比单次估算费用应同步换算为美元');
+  assert.equal(compareUsd.includes('¥0.31'), false, 'USD 模式下不得残留硬编码人民币符号');
+
+  const compareFast = renderTracesInspector({
+    project: PROJECT,
+    state: makeState({ inspectorTab: 'compare', selectedRunId: 'run_cc_otlp_04', selectedSpanId: 'sp_ot_01' })
+  });
+  // run_cc_otlp_04: 2320ms vs 2450ms => -5% (badge-ok)
+  assert.ok(/端到端耗时<\/span><span class="badge badge-ok badge-xs">-5%<\/span>/.test(compareFast), '耗时优于或接近基线应标绿 badge-ok -5%');
+
+  const tracesHtml = renderTraces({ project: PROJECT, state: makeState() });
+  const overviewHtml = renderOverview({ project: PROJECT, state: makeState(), projects: DATASET.projects });
+  assert.ok(/<div class="select-wrap[^"]*">\s*<select id="traceRunSelect"/.test(tracesHtml), '#traceRunSelect 应包裹 .select-wrap 下拉箭头');
+  assert.ok(/<div class="select-wrap[^"]*">\s*<select id="hostFilter"/.test(overviewHtml), '#hostFilter 应包裹 .select-wrap 下拉箭头');
+  assert.ok(/<div class="select-wrap[^"]*">\s*<select id="modelFilter"/.test(overviewHtml), '#modelFilter 应包裹 .select-wrap 下拉箭头');
 
   const protocol = renderTracesInspector({ project: PROJECT, state: makeState({ inspectorTab: 'protocol' }) });
   assert.ok(protocol.includes('&quot;schema_version&quot;: &quot;1.0&quot;'));

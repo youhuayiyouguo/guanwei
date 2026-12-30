@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PREVIEW_SCRIPT = path.resolve(__dirname, '../scripts/preview-server.mjs');
 
 import {
   createPreviewServer,
@@ -65,6 +71,12 @@ test('[AC-009.1] 预览服务仅监听 127.0.0.1，端口解析支持 --port/POR
   assert.throws(() => parsePort('abc'), /非法端口/);
   assert.throws(() => parsePort('-1'), /非法端口/);
   assert.equal(resolveSafePath(DEFAULT_ROOT, '/').status, 200);
+
+  for (const badArgs of [['--port'], ['--port='], ['--port', '--unknown']]) {
+    const cliRun = spawnSync(process.execPath, [PREVIEW_SCRIPT, ...badArgs], { encoding: 'utf8', timeout: 5000 });
+    assert.notEqual(cliRun.status, 0, `参数 ${badArgs.join(' ')} 应以非 0 退出`);
+    assert.match(cliRun.stderr, /非法端口/, `参数 ${badArgs.join(' ')} 应明确提示非法端口，实际: ${cliRun.stderr}`);
+  }
 
   const preview = createPreviewServer({ rootDir: DEFAULT_ROOT, port: 0 });
   const address = await preview.listen();

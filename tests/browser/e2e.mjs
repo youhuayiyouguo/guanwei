@@ -98,11 +98,6 @@ async function checkContrast(page, label) {
       '.diag-title',
       '.diag-summary',
       '.diag-impact',
-      '.badge-danger',
-      '.badge-warn',
-      '.badge-ok',
-      '.badge-fact',
-      '.badge-infer',
       '.btn-primary',
       '.nav-item.is-active',
       '.metric-label',
@@ -122,24 +117,35 @@ async function checkContrast(page, label) {
       '.readonly-card p',
       '.collector-note'
     ];
+    const badgeSelector = '.badge, .count-pill, .eval-prefix, .host-demo-flag, .lock-chip';
     const failures = [];
     let checked = 0;
-    for (const selector of selectors) {
-      const el = document.querySelector(selector);
-      if (!el) continue;
+    const inspectNode = (el, labelKey) => {
+      if (!el) return;
       const style = getComputedStyle(el);
       const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0 || style.visibility === 'hidden') continue;
+      if (rect.width === 0 || rect.height === 0 || style.visibility === 'hidden' || style.display === 'none') return;
       const fg = parse(style.color);
-      if (!fg) continue;
+      if (!fg) return;
       const bg = bgOf(el);
       const l1 = lum(fg);
       const l2 = lum(bg);
       const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
       checked += 1;
       if (ratio < 4.5) {
-        failures.push({ selector, ratio: Math.round(ratio * 100) / 100, color: style.color });
+        failures.push({
+          selector: labelKey,
+          text: (el.textContent || '').trim().slice(0, 24),
+          ratio: Math.round(ratio * 100) / 100,
+          color: style.color
+        });
       }
+    };
+    for (const selector of selectors) {
+      inspectNode(document.querySelector(selector), selector);
+    }
+    for (const badge of document.querySelectorAll(badgeSelector)) {
+      inspectNode(badge, badge.className || 'badge');
     }
     return { checked, failures };
   });
@@ -250,6 +256,23 @@ async function main() {
       assert((await page.evaluate(() => document.querySelectorAll('[data-page="overview"] .diag-card').length)) >= 2, '诊断收件箱应渲染动态诊断卡');
       assert((await page.evaluate(() => document.querySelectorAll('.metric-strip .metric-cell').length)) === 3, '指标条应为 3 格非等权结构');
       assert(await page.evaluate(() => getComputedStyle(document.querySelector('.metric-value')).fontVariantNumeric.includes('tabular-nums')), '指标数字应使用 tabular-nums');
+      assert((await page.evaluate(() => document.getElementById('runsCount')?.textContent?.trim())) === '4 / 4', '首屏最近运行计数应立即显示 4 / 4 而非 —');
+      const topbarHeight = await page.evaluate(() => {
+        const bar = document.querySelector('.top-chrome') || document.querySelector('.topbar');
+        return bar ? Math.round(bar.getBoundingClientRect().height) : 999;
+      });
+      assert(topbarHeight <= 58, `1440×900 顶栏应保持单行 ≤ 58px，实际 ${topbarHeight}px`);
+      const longestTopbarH = await page.evaluate(() => {
+        const sel = document.getElementById('projectSelect');
+        sel.value = 'sql-analyst';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const bar = document.querySelector('.top-chrome') || document.querySelector('.topbar');
+        const h = bar ? Math.round(bar.getBoundingClientRect().height) : 999;
+        sel.value = 'code-copilot';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        return h;
+      });
+      assert(longestTopbarH <= 58, `1440×900 切换最长项目名后顶栏仍应保持单行 ≤ 58px，实际 ${longestTopbarH}px`);
     });
 
     await step('[AC-007.3] 搜索局部更新：保持输入节点、焦点、选区、滚动与 <main> 不重建（含 IME 组合输入）', async () => {
@@ -505,6 +528,27 @@ async function main() {
       await delay(160);
       const compare = await page.evaluate(() => document.getElementById('inspectorPanel').textContent);
       assert(compare.includes('样本数') && compare.includes('n = 24') && compare.includes('波动区间'), '基线对比应包含样本数 n 与波动区间');
+      assert(compare.includes('+92%') && !compare.includes('-94%'), '基线对比端到端耗时变化率应为 +92%');
+      await page.click('#currencyBtn');
+      await delay(120);
+      const compareUsd = await page.evaluate(() => document.getElementById('inspectorPanel').textContent);
+      assert(compareUsd.includes('$0.04') && compareUsd.includes('$0.13') && !compareUsd.includes('¥0.31'), '切 USD 后基线对比单次估算费用应同步切换美元');
+      await page.click('#currencyBtn');
+      await delay(120);
+      const traceHeadLayout = await page.evaluate(() => {
+        const sel = document.getElementById('traceRunSelect');
+        const btn = document.querySelector('[data-action="to-eval-run"]');
+        const sr = sel.getBoundingClientRect();
+        const br = btn.getBoundingClientRect();
+        return {
+          hasWrap: Boolean(sel.closest('.select-wrap')),
+          selWidth: Math.round(sr.width),
+          centerDiff: Math.abs((sr.top + sr.height / 2) - (br.top + br.height / 2))
+        };
+      });
+      assert(traceHeadLayout.hasWrap, '#traceRunSelect 应带 .select-wrap 下拉箭头');
+      assert(traceHeadLayout.selWidth <= 282, `桌面端 #traceRunSelect 宽度应受控 (<=280px)，实际 ${traceHeadLayout.selWidth}px`);
+      assert(traceHeadLayout.centerDiff <= 6, `桌面端 #traceRunSelect 与「转为回归测试」应单行对齐，中心差 ${traceHeadLayout.centerDiff}px`);
       await page.click('[data-action="set-insp-tab"][data-tab="protocol"]');
       await delay(160);
       const protocol = await page.evaluate(() => document.getElementById('inspectorPanel').textContent);
@@ -757,7 +801,16 @@ async function main() {
     });
 
     await step('[AC-007.5] 三视口 × 双主题：0 横向溢出、对比度 ≥ 4.5、prefers-reduced-motion、移动端热区 ≥ 44px', async () => {
+      // 验证跨页面切换时自动清除残留 toast（P2-3）
+      await page.evaluate(() => {
+        const t = document.getElementById('toast');
+        t.textContent = '跨页残留测试提示';
+        t.classList.remove('hidden');
+      });
       await navTo(page, 'overview');
+      assert(await page.evaluate(() => document.getElementById('toast').classList.contains('hidden')), '切换视图时应自动清除残留 #toast');
+      assert((await page.evaluate(() => document.getElementById('runsCount')?.textContent?.trim())) === '4 / 4', '切回总览后最近运行计数应为 4 / 4');
+
       const viewports = [
         [1440, 900],
         [1024, 768],
@@ -777,17 +830,83 @@ async function main() {
           assert((await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) === theme, `主题未切换到 ${theme}`);
           await delay(80);
           for (const view of ['overview', 'traces', 'evals', 'connect']) {
-            if (width === 1440 && view !== 'overview') continue;
             await navTo(page, view);
             await page.waitFor(() => document.querySelector('[data-page]') !== null);
             await delay(120);
             await checkNoHorizontalOverflow(page, `${width}x${height} ${theme} ${view}`);
             await checkContrast(page, `${width}x${height} ${theme} ${view}`);
-            if (screenshotDir && view === 'overview') {
-              await page.screenshot(path.join(screenshotDir, `overview-${theme}-${width}.png`));
+            const allSelectsWrapped = await page.evaluate(() =>
+              Array.from(document.querySelectorAll('select.select')).every((sel) => Boolean(sel.closest('.select-wrap')))
+            );
+            assert(allSelectsWrapped, `${width} ${view} 存在未包裹 .select-wrap 的下拉框`);
+            if (screenshotDir && (view === 'overview' || view === 'traces')) {
+              await page.screenshot(path.join(screenshotDir, `${view}-${theme}-${width}.png`));
+            }
+            if (width === 1024 && view === 'overview') {
+              const spacing1024 = await page.evaluate(() => {
+                const badge = document.querySelector('.metric-main .badge');
+                const spark = document.querySelector('.metric-main .spark');
+                if (!badge || !spark) return { gap: 99 };
+                const br = badge.getBoundingClientRect();
+                const sr = spark.getBoundingClientRect();
+                const verticalOverlap = !(br.bottom <= sr.top || br.top >= sr.bottom);
+                return { gap: verticalOverlap ? Math.round(sr.left - br.right) : 99 };
+              });
+              assert(spacing1024.gap >= 12, `1024×768 主指标徽章与折线间距不足: ${spacing1024.gap}px`);
             }
             if (width === 390) {
               await checkTouchTargets(page, `390 ${theme} ${view}`);
+              if (view === 'overview') {
+                const mobileFirstFold = await page.evaluate(() => {
+                  window.scrollTo(0, 0);
+                  const topbar = document.querySelector('.topbar');
+                  const topbarStyle = getComputedStyle(topbar);
+                  const topbarRect = topbar.getBoundingClientRect();
+                  const hostChips = Array.from(document.querySelectorAll('#hostStrip .host-chip')).map((c) => {
+                    const r = c.getBoundingClientRect();
+                    return { text: c.textContent.trim(), left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width) };
+                  });
+                  const diagPanel = document.querySelector('.diag-panel');
+                  const firstDiag = document.querySelector('.diag-card');
+                  const dr = diagPanel ? diagPanel.getBoundingClientRect() : null;
+                  const cr = firstDiag ? firstDiag.getBoundingClientRect() : null;
+                  const modeBadge = document.querySelector('.badge-mode');
+                  return {
+                    sticky: topbarStyle.position === 'sticky',
+                    topbarH: Math.round(topbarRect.height),
+                    modeClipped: modeBadge ? modeBadge.scrollWidth > modeBadge.clientWidth + 1 : false,
+                    hostChips,
+                    innerW: window.innerWidth,
+                    diagTop: dr ? Math.round(dr.top) : 999,
+                    firstCardTop: cr ? Math.round(cr.top) : 999,
+                    firstCardVisiblePx: cr ? Math.round(Math.min(window.innerHeight, cr.bottom) - Math.max(0, cr.top)) : 0
+                  };
+                });
+                assert(mobileFirstFold.sticky && mobileFirstFold.topbarH <= 62, `390 移动端 sticky 顶栏应精简为单行 (<=62px)，实际 sticky=${mobileFirstFold.sticky}, h=${mobileFirstFold.topbarH}px`);
+                assert(!mobileFirstFold.modeClipped, '390 移动端顶栏 DEPLOY_MODE 徽章不得半字裁切');
+                assert(
+                  mobileFirstFold.hostChips.length === 4 &&
+                    mobileFirstFold.hostChips.every((c) => c.left >= 0 && c.right <= mobileFirstFold.innerW && c.w > 20),
+                  `390 移动端宿主心跳不得截断 Python OTLP: ${JSON.stringify(mobileFirstFold.hostChips)}`
+                );
+                assert(
+                  mobileFirstFold.diagTop < 540 && mobileFirstFold.firstCardVisiblePx >= 120,
+                  `390×844 首屏应清晰展示诊断收件箱主体内容: diagTop=${mobileFirstFold.diagTop}, cardVisible=${mobileFirstFold.firstCardVisiblePx}px`
+                );
+
+                // 触发可见态 #clearFiltersBtn 并实测 390 热区 >= 44×44
+                await page.click('[data-action="set-status"][data-status="warn"]');
+                await delay(100);
+                const clearRect = await page.evaluate(() => {
+                  const btn = document.getElementById('clearFiltersBtn');
+                  const r = btn.getBoundingClientRect();
+                  return { hidden: btn.classList.contains('hidden'), w: Math.round(r.width), h: Math.round(r.height) };
+                });
+                assert(!clearRect.hidden && clearRect.w >= 44 && clearRect.h >= 44, `390 可见态 #clearFiltersBtn 热区需 >=44×44，实际 ${JSON.stringify(clearRect)}`);
+                await checkTouchTargets(page, `390 ${theme} overview (active filter)`);
+                await page.click('#clearFiltersBtn');
+                await delay(100);
+              }
               if (view === 'evals') {
                 const prefixes = await page.evaluate(() => ({
                   base: Boolean(document.querySelector('.eval-prefix.is-baseline')),

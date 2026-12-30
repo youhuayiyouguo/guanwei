@@ -219,10 +219,10 @@ export function renderOverview({ project, state = {}, projects = [] } = {}) {
   const model = computeDiagnosticModel(project, state);
   const { rangeRuns, activeEntries, mutedEntries, ruleStats } = model;
   const metrics = summarizeMetrics(rangeRuns);
-  const sortedRuns = [...rangeRuns].sort((a, b) => (runStartMs(b) || 0) - (runStartMs(a) || 0));
-  const healthSeries = sortedRuns.map((run) => (run.status === 'ok' ? 100 : run.status === 'warn' ? 64 : 28));
-  const durationSeries = sortedRuns.map((run) => run.durationMs || 0);
-  const costSeries = sortedRuns.map((run) => runCostAmount(run) ?? 0);
+  const chronoRuns = [...rangeRuns].sort((a, b) => (runStartMs(a) || 0) - (runStartMs(b) || 0));
+  const healthSeries = chronoRuns.map((run) => (run.status === 'ok' ? 100 : run.status === 'warn' ? 64 : 28));
+  const durationSeries = chronoRuns.map((run) => run.durationMs || 0);
+  const costSeries = chronoRuns.map((run) => runCostAmount(run) ?? 0);
   const delta = metricDelta(metrics);
   const mutedCount = mutedEntries.length;
 
@@ -314,7 +314,7 @@ export function renderOverview({ project, state = {}, projects = [] } = {}) {
       <section class="panel runs-panel" aria-label="最近运行">
         <div class="panel-head">
           <div>
-            <h2 class="panel-title">最近运行<span class="count-pill" id="runsCount">—</span></h2>
+            <h2 class="panel-title">最近运行<span class="count-pill" id="runsCount">${esc(renderRunCount({ project, state }))}</span></h2>
             <p class="panel-sub">支持状态 / 宿主 / 模型 / 关键词组合筛选</p>
           </div>
         </div>
@@ -382,15 +382,19 @@ function renderRunFilters(project, state) {
     </div>
     <div class="filter-row">
       <label class="sr-only" for="hostFilter">按宿主筛选</label>
-      <select id="hostFilter" class="select select-sm filter-select" data-filter="host" aria-label="按宿主筛选">
-        <option value="all"${host === 'all' ? ' selected' : ''}>全部宿主</option>
-        ${hosts.map((h) => `<option value="${escAttr(h)}"${host === h ? ' selected' : ''}>${esc(h)}</option>`).join('')}
-      </select>
+      <div class="select-wrap filter-select-wrap">
+        <select id="hostFilter" class="select select-sm filter-select" data-filter="host" aria-label="按宿主筛选">
+          <option value="all"${host === 'all' ? ' selected' : ''}>全部宿主</option>
+          ${hosts.map((h) => `<option value="${escAttr(h)}"${host === h ? ' selected' : ''}>${esc(h)}</option>`).join('')}
+        </select>
+      </div>
       <label class="sr-only" for="modelFilter">按模型筛选</label>
-      <select id="modelFilter" class="select select-sm filter-select" data-filter="model" aria-label="按模型筛选">
-        <option value="all"${model === 'all' ? ' selected' : ''}>全部模型</option>
-        ${models.map((m) => `<option value="${escAttr(m)}"${model === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}
-      </select>
+      <div class="select-wrap filter-select-wrap">
+        <select id="modelFilter" class="select select-sm filter-select" data-filter="model" aria-label="按模型筛选">
+          <option value="all"${model === 'all' ? ' selected' : ''}>全部模型</option>
+          ${models.map((m) => `<option value="${escAttr(m)}"${model === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}
+        </select>
+      </div>
     </div>
     <div class="search-box">
       ${icon('search', 14)}

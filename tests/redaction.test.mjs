@@ -136,3 +136,30 @@ test('[AC-002.1] 非对象输入与原型污染键被安全处理', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(result.safe, '__proto__'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(result.safe, 'constructor'), false);
 });
+
+test('[AC-002.1] 嵌套白名单保留声明子字段的同时，将同级未知子字段记入 unparsedMeta', () => {
+  const input = {
+    kind: 'llm',
+    tokens: {
+      in: 1200,
+      out: 300,
+      secret_extra: 'TOKEN_RAW_LEAK_999',
+      vendor_meta: { trace_hint: 'VENDOR_RAW_LEAK_999' }
+    }
+  };
+  const dotResult = redactUnknown(input, ['kind', 'tokens.in', 'tokens.out']);
+  assert.deepEqual(dotResult.safe, { kind: 'llm', tokens: { in: 1200, out: 300 } });
+  const dotPaths = dotResult.unparsedMeta.map((entry) => entry.key_path);
+  assert.ok(dotPaths.includes('tokens.secret_extra'), '点分嵌套白名单应将同级未知字段 tokens.secret_extra 记入 unparsedMeta');
+  assert.ok(dotPaths.includes('tokens.vendor_meta'), '嵌套未知容器应记入 unparsedMeta');
+  assert.ok(dotPaths.includes('tokens.vendor_meta.trace_hint'), '嵌套未知叶子应记入 unparsedMeta');
+  const secretEntry = dotResult.unparsedMeta.find((entry) => entry.key_path === 'tokens.secret_extra');
+  assert.equal(secretEntry.location, 'root.tokens.secret_extra');
+  assert.equal(secretEntry.parse_error_code, 'UNKNOWN_FIELD_DROPPED');
+  assert.equal(JSON.stringify(dotResult).includes('TOKEN_RAW_LEAK_999'), false);
+  assert.equal(JSON.stringify(dotResult).includes('VENDOR_RAW_LEAK_999'), false);
+
+  const objResult = redactUnknown(input, { kind: true, tokens: { fields: ['in', 'out'] } });
+  assert.deepEqual(objResult.safe, { kind: 'llm', tokens: { in: 1200, out: 300 } });
+  assert.ok(objResult.unparsedMeta.some((entry) => entry.key_path === 'tokens.secret_extra'));
+});

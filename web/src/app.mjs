@@ -105,6 +105,14 @@ function getProject(projectId = state.projectId) {
   return DATASET.projects.find((project) => project.id === projectId) || DATASET.projects[0];
 }
 
+function hideToast() {
+  clearTimeout(window.__gwToastTimer);
+  const node = $('toast');
+  if (!node) return;
+  node.classList.add('hidden');
+  node.textContent = '';
+}
+
 function toast(message) {
   const node = $('toast');
   if (!node) return;
@@ -197,6 +205,7 @@ function syncFilterControls() {
 function setView(view, { scroll = true } = {}) {
   if (!['overview', 'traces', 'evals', 'connect'].includes(view)) return;
   state.view = view;
+  hideToast();
   closeDrawer();
   if (view === 'traces') {
     const project = getProject();
@@ -244,6 +253,7 @@ function jumpToEvidence(runId, spanId) {
   state.highlightSpanId = spanId || null;
   state.inspectorTab = 'summary';
   state.view = 'traces';
+  hideToast();
   closeDrawer();
   render();
   const selectedRow = document.querySelector('.trace-row.is-selected');
@@ -259,6 +269,7 @@ function openRun(runId) {
   state.highlightSpanId = null;
   state.inspectorTab = 'summary';
   state.view = 'traces';
+  hideToast();
   closeDrawer();
   render();
 }
@@ -669,6 +680,7 @@ function switchProject(projectId) {
   state.selectedSpanId = null;
   state.highlightSpanId = null;
   state.demoEmpty = false;
+  hideToast();
   render();
 }
 
@@ -831,6 +843,7 @@ function handleAction(action, target) {
     case 'open-sdk':
       state.sdkTab = target.dataset.sdk || 'claude';
       state.view = 'connect';
+      hideToast();
       render();
       break;
     default:

@@ -231,9 +231,9 @@ function renderSummaryTab(run, entry) {
     ${renderUnparsedMeta(span)}`;
 }
 
-function renderCompareTab(run, entry) {
+function renderCompareTab(run, entry, currency = 'CNY') {
   const base = run.baseline || {};
-  const duration = entry.node.durationMs || 0;
+  const duration = typeof run.durationMs === 'number' ? run.durationMs : 0;
   const baseDuration = base.avgDurationMs || 0;
   const durDelta = baseDuration > 0 ? ((duration - baseDuration) / baseDuration) * 100 : null;
   const tokensTotal = entry.node.span?.tokens
@@ -269,7 +269,7 @@ function renderCompareTab(run, entry) {
     <div class="kv-grid">
       ${kvRow('基线样本数 n', `<span class="num">${base.sampleCount || 0}</span>`)}
       ${kvRow('基线耗时波动区间', `<span class="num">${fmtMs(lower)} ~ ${fmtMs(upper)}</span>`)}
-      ${kvRow('单次估算费用', baseCost === null || cost === null ? '未定价' : `<span class="num">${fmtMoney(baseCost, 'CNY')} → ${fmtMoney(cost, 'CNY')}</span>`)}
+      ${kvRow('单次估算费用', baseCost === null || cost === null ? '未定价' : `<span class="num">${esc(fmtMoney(baseCost, currency))} → ${esc(fmtMoney(cost, currency))}</span>`)}
       ${kvRow('费用变化', costDelta === null ? '未定价（无同模型基线）' : fmtDelta(costDelta))}
     </div>`;
 }
@@ -318,6 +318,7 @@ export function renderTracesInspector({ project, state = {} } = {}) {
     return `<div class="insp-tabs" role="tablist" aria-label="Span 详情视图"></div><div class="inspector-body"><p class="insp-note">请选择一个 Span 查看详情。</p></div>`;
   }
   const tab = state.inspectorTab || 'summary';
+  const currency = state.currency || 'CNY';
   const tabs = [
     ['summary', '步骤摘要'],
     ['compare', '基线对比'],
@@ -329,7 +330,7 @@ export function renderTracesInspector({ project, state = {} } = {}) {
     )
     .join('');
   let body = '';
-  if (tab === 'compare') body = renderCompareTab(run, selected);
+  if (tab === 'compare') body = renderCompareTab(run, selected, currency);
   else if (tab === 'protocol') body = renderProtocolTab(run, selected);
   else body = renderSummaryTab(run, selected);
   return `<div class="insp-tabs" role="tablist" aria-label="Span 详情视图">${tabs}</div>
@@ -384,9 +385,11 @@ export function renderTraces({ project, state = {}, projects = [] } = {}) {
           <span class="meta-item mono">${formatDayClock(run.startedAtMs)}</span>
         </div>
       </div>
-      <div class="head-actions">
+      <div class="head-actions trace-head-actions">
         <label class="sr-only" for="traceRunSelect">切换运行记录</label>
-        <select id="traceRunSelect" class="select" aria-label="切换运行记录">${runOptions}</select>
+        <div class="select-wrap trace-select-wrap">
+          <select id="traceRunSelect" class="select" aria-label="切换运行记录">${runOptions}</select>
+        </div>
         <button class="btn btn-primary" type="button" data-action="to-eval-run" data-run="${escAttr(run.id)}">${icon('flag', 14)}转为回归测试</button>
       </div>
     </header>

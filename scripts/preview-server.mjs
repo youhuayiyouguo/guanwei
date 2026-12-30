@@ -197,15 +197,23 @@ export function createPreviewServer({ rootDir = DEFAULT_ROOT, port = DEFAULT_POR
   };
 }
 
-function parseCli(argv) {
+export function parseCli(argv) {
   let portRaw = process.env.PORT;
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (token === '--port') {
-      portRaw = argv[i + 1];
+      const next = argv[i + 1];
+      if (next === undefined || String(next).trim() === '' || String(next).startsWith('-')) {
+        throw new Error('非法端口：--port 缺少端口参数（需为 1-65535 的整数）');
+      }
+      portRaw = next;
       i += 1;
     } else if (token.startsWith('--port=')) {
-      portRaw = token.slice('--port='.length);
+      const val = token.slice('--port='.length);
+      if (val.trim() === '') {
+        throw new Error('非法端口：--port 缺少端口参数（需为 1-65535 的整数）');
+      }
+      portRaw = val;
     }
   }
   return parsePort(portRaw);

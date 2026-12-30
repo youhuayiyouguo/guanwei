@@ -84,38 +84,49 @@ function normalizeLimits(limits) {
   };
 }
 
-function normalizeAllowlist(allowlist) {
-  const top = new Set();
-  const nested = new Map();
-  const addNested = (parent, child) => {
-    if (!nested.has(parent)) nested.set(parent, new Set());
-    nested.get(parent).add(child);
-  };
+function makeAllowNode() {
+  return { allowAll: false, children: new Map() };
+}
 
+function insertAllowPath(rootNode, rawPath) {
+  if (typeof rawPath !== 'string') return;
+  const parts = rawPath
+    .split('.')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return;
+  let current = rootNode;
+  for (const seg of parts) {
+    if (!current.children.has(seg)) current.children.set(seg, makeAllowNode());
+    current = current.children.get(seg);
+    if (current.allowAll) return;
+  }
+  current.allowAll = true;
+}
+
+function normalizeAllowlist(allowlist) {
+  const root = makeAllowNode();
   if (Array.isArray(allowlist)) {
     for (const entry of allowlist) {
-      if (typeof entry !== 'string' || !entry.trim()) continue;
-      const clean = entry.trim();
-      if (clean.includes('.')) {
-        const [parent, ...rest] = clean.split('.');
-        top.add(parent);
-        addNested(parent, rest.join('.'));
-      } else {
-        top.add(clean);
-      }
+      if (typeof entry === 'string' && entry.trim()) insertAllowPath(root, entry);
     }
   } else if (isPlainObject(allowlist)) {
     for (const [key, rule] of Object.entries(allowlist)) {
-      if (rule === false || rule === null) continue;
-      top.add(key);
+      if (rule === false || rule === null || rule === undefined) continue;
+      const cleanKey = key.trim();
+      if (!cleanKey) continue;
       if (isPlainObject(rule) && Array.isArray(rule.fields)) {
+        if (!root.children.has(cleanKey)) root.children.set(cleanKey, makeAllowNode());
+        const childNode = root.children.get(cleanKey);
         for (const field of rule.fields) {
-          if (typeof field === 'string' && field.trim()) addNested(key, field.trim());
+          if (typeof field === 'string' && field.trim()) insertAllowPath(childNode, field);
         }
+      } else {
+        insertAllowPath(root, cleanKey);
       }
     }
   }
-  return { top, nested };
+  return root;
 }
 
 function cloneTrusted(value, depth = 0, seen = new WeakSet()) {
@@ -142,27 +153,6 @@ function cloneTrusted(value, depth = 0, seen = new WeakSet()) {
   return out;
 }
 
-function buildNestedAllowed(value, allowedFields, depth, seen) {
-  if (!isPlainObject(value) && !Array.isArray(value)) {
-    return cloneTrusted(value, depth, seen);
-  }
-  if (isPlainObject(value)) {
-    const out = {};
-    for (const field of allowedFields) {
-      if (!Object.prototype.hasOwnProperty.call(value, field)) continue;
-      if (BLOCKED_KEYS.has(field)) continue;
-      Object.defineProperty(out, field, {
-        value: cloneTrusted(value[field], depth + 1, seen),
-        enumerable: true,
-        writable: true,
-        configurable: true
-      });
-    }
-    return out;
-  }
-  return cloneTrusted(value, depth, seen);
-}
-
 /**
  * 按 allowlist 裁剪输入，未知字段仅输出元信息。
  * @param {unknown} input
@@ -172,8 +162,8 @@ function buildNestedAllowed(value, allowedFields, depth, seen) {
  */
 export function redactUnknown(input, allowlist = [], limits = {}) {
   const effective = normalizeLimits(limits);
-  const { top, nested } = normalizeAllowlist(allowlist);
-  const safe = {};
+  const allowTree = normalizeAllowlist(allowlist);
+  let safe = {};
   const collected = [];
 
   const pushEntry = (keyPath, value, depth, location, codeOverride) => {
@@ -219,24 +209,47 @@ export function redactUnknown(input, allowlist = [], limits = {}) {
     ancestors.delete(value);
   };
 
+  const processAllowedObject = (obj, allowNode, prefix, depth, ancestors) => {
+    const out = {};
+    for (const key of Object.keys(obj)) {
+      const value = obj[key];
+      const keyPath = prefix ? `${prefix}.${key}` : key;
+      const location = `root.${keyPath}`;
+      const childRule = !BLOCKED_KEYS.has(key) ? allowNode.children.get(key) : undefined;
+      if (!childRule) {
+        walkUnknown(value, keyPath, depth, location, ancestors);
+        continue;
+      }
+      if (childRule.allowAll) {
+        const copied = cloneTrusted(value, depth - 1, new WeakSet());
+        Object.defineProperty(out, key, { value: copied, enumerable: true, writable: true, configurable: true });
+        continue;
+      }
+      if (isPlainObject(value)) {
+        if (ancestors.has(value)) {
+          pushEntry(keyPath, value, depth, location, 'CIRCULAR_REFERENCE');
+          continue;
+        }
+        ancestors.add(value);
+        const nestedOut = processAllowedObject(value, childRule, keyPath, depth + 1, ancestors);
+        ancestors.delete(value);
+        Object.defineProperty(out, key, { value: nestedOut, enumerable: true, writable: true, configurable: true });
+      } else if (value === null || value === undefined) {
+        Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+      } else {
+        walkUnknown(value, keyPath, depth, location, ancestors);
+      }
+    }
+    return out;
+  };
+
   if (!isPlainObject(input)) {
     if (input !== null && input !== undefined) {
       pushEntry('$root', input, 1, 'root');
     }
   } else {
-    for (const key of Object.keys(input)) {
-      const value = input[key];
-      const allowedTop = top.has(key) && !BLOCKED_KEYS.has(key);
-      if (allowedTop) {
-        const allowedSubFields = nested.get(key);
-        const copied = allowedSubFields
-          ? buildNestedAllowed(value, allowedSubFields, 1, new WeakSet())
-          : cloneTrusted(value);
-        Object.defineProperty(safe, key, { value: copied, enumerable: true, writable: true, configurable: true });
-      } else {
-        walkUnknown(value, key, 1, `root.${key}`, new WeakSet());
-      }
-    }
+    const rootAncestors = new WeakSet([input]);
+    safe = processAllowedObject(input, allowTree, '', 1, rootAncestors);
   }
 
   let unparsedMeta;
