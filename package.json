@@ -1,11 +1,19 @@
 {
   "name": "guanwei",
-  "version": "0.1.0-preview",
+  "version": "0.2.0",
   "private": true,
-  "description": "观微（Guanwei）— 开源企业自托管 Agent 调试、监测与评测工作台（前端交互原型）",
+  "description": "观微（Guanwei）— 开源企业自托管 Agent 调试、监测与评测工作台（零依赖原生 ESM 前端）",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
-    "preview": "node scripts/preview-server.mjs"
+    "preview": "node scripts/preview-server.mjs",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test tests/*.test.mjs",
+    "test:e2e": "node tests/browser/e2e.mjs",
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check"
   }
 }
