@@ -7,10 +7,16 @@
   ],
   "verification": {
     "L1": [
-      "node --check web/src/app.mjs && node --check web/src/data.mjs && node --check scripts/preview-server.mjs"
+      "node --check scripts/preview-server.mjs && node --check scripts/build.mjs",
+      "find web/src tests -name '*.mjs' -print0 | xargs -0 -n1 node --check",
+      "node scripts/build.mjs --check"
     ],
-    "L2": [],
-    "L3": []
+    "L2": [
+      "node --test tests/*.test.mjs"
+    ],
+    "L3": [
+      "node tests/browser/e2e.mjs"
+    ]
   },
   "diffAudit": {
     "strict": true,
