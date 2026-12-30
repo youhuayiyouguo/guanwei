@@ -11,3 +11,5 @@ coverage/
 .sop/metrics/
 data/
 pgdata/
+
+.worktrees/

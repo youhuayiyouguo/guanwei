@@ -1,0 +1,330 @@
+{
+  "schemaVersion": "1.1.0",
+  "generatedAt": "2026-12-30T07:20:06.963Z",
+  "sourceFile": ".sop/current/01-req.md",
+  "specSha256": "08b2e3b4ea8ca036c35ea2911f443f9f4fe314dcac89eb0c996872809f4178c7",
+  "changeType": "new_feature",
+  "riskLevel": "critical",
+  "riskScore": 13,
+  "requiresHumanApprovalAtS2": true,
+  "domains": [
+    {
+      "id": "auth_or_payment",
+      "label": "Auth / Permissions / Payment / Funds",
+      "zhLabel": "鉴权/权限/支付/资金",
+      "riskWeight": 3,
+      "source": "rule+ai",
+      "evidence": [
+        {
+          "line": 42,
+          "keyword": "Token",
+          "excerpt": "- **AC-005.2**: `summarizeMetrics(runs)` 对空数组返回 `total: 0`、`successRate: 0`、`avgDurationMs: 0` 等零值且结果中无 `NaN`/`Infinity`"
+        },
+        {
+          "line": 51,
+          "keyword": "Token",
+          "excerpt": "- **AC-006.4**: 数据集合规扫描：零真实企业日志、零真实凭据/Token、零内网域名或真实用户路径；所有占位路径为 `synthetic://` 或 `/synthetic/` 前缀；`unparsed_meta` 仅含六类元"
+        },
+        {
+          "line": 56,
+          "keyword": "Token",
+          "excerpt": "- **AC-007.2**: 总览首屏采用非等权精炼指标条（主指标与辅助指标不同权重 + 精致 SVG sparkline，数字/耗时/Token/金额使用等宽字体与 `tabular-nums`）；首屏视觉第一主角为「高频问题归因 / "
+        }
+      ]
+    },
+    {
+      "id": "db_schema",
+      "label": "Database Schema & Data Migration",
+      "zhLabel": "数据库表结构与迁移",
+      "riskWeight": 2,
+      "source": "rule",
+      "evidence": [
+        {
+          "line": 11,
+          "keyword": "schema",
+          "excerpt": "`web/src/core/schema.mjs` 提供纯函数 `parseEvent(input, { source })`，把所有宿主原始事件归一化为白名单结构化事件，返回 `{ ok: true, value }` 或 `{ ok: "
+        },
+        {
+          "line": 50,
+          "keyword": "SQL",
+          "excerpt": "- **AC-006.3**: `web/src/data.mjs` 至少包含 3 个合成项目（代码研发助手 / 订单客服智能体 / SQL 数据分析智能体），每个项目含 `runs/evals/pricing/assets`，且全量数据覆"
+        },
+        {
+          "line": 54,
+          "keyword": "index",
+          "excerpt": "`web/src/index.html`、`web/src/styles.css`、`web/src/app.mjs` 与 `web/src/ui/*` 实现 Light-first 温润瓷白 + 精致暗夜 Obsidian 双主题工作台。"
+        }
+      ]
+    },
+    {
+      "id": "ui",
+      "label": "User Interface & Interactive Flow",
+      "zhLabel": "前端界面与交互流程",
+      "riskWeight": 1,
+      "source": "rule+ai",
+      "evidence": [
+        {
+          "line": 4,
+          "keyword": "前端",
+          "excerpt": "- **迭代主题**：核心引擎模块化、高审美前端全线精修、预览服务加固、自动化测试与发布体系升级"
+        },
+        {
+          "line": 22,
+          "keyword": "样式",
+          "excerpt": "- **AC-002.4**: 对包含提示词、凭据样式、本机绝对路径与未知宿主扩展字段的合成恶意输入，输出中这些原值子串出现次数为 0；重复调用结果深度相等（纯函数幂等），输入对象不被修改。"
+        },
+        {
+          "line": 43,
+          "keyword": "界面",
+          "excerpt": "- **AC-005.3**: `computeCost({ model, tokens }, pricingTable, currency)` 返回 `{ amount, currency, pricingVersion, source "
+        }
+      ]
+    },
+    {
+      "id": "external_api",
+      "label": "External API / Webhook / Third-Party Integration",
+      "zhLabel": "第三方接口/Webhook集成",
+      "riskWeight": 2,
+      "source": "rule",
+      "evidence": [
+        {
+          "line": 6,
+          "keyword": "第三方",
+          "excerpt": "- **交付形态**：零第三方依赖原生 ESM（Node 18+ 与浏览器共用核心模块），静态部署到 `dist/`，可在 `127.0.0.1` 本机预览或发布 GitHub Pages。"
+        },
+        {
+          "line": 58,
+          "keyword": "SDK",
+          "excerpt": "- **AC-007.4**: 提供 3 类独立空态并可触发验证：「演示空态 / 首次上手」（无数据时提供一键加载脱敏合成样例与 SDK 接入向导入口）、「无待处理诊断」（全部静音或清零时展示已静音列表与一键恢复）、「筛选结果为空」（展示一"
+        },
+        {
+          "line": 63,
+          "keyword": "降级",
+          "excerpt": "- **AC-008.1**: 轨迹调试器渲染嵌套父子调用树、并行子任务泳道连线、断链缺口可选中节点（展示缺失父 Span 原因）与 `unparsed_meta` 降级节点标识（仅展示字段路径、类型、字节与位置，明确原值已丢弃）。"
+        }
+      ]
+    },
+    {
+      "id": "concurrency_or_perf",
+      "label": "Concurrency / Queue / Scheduler / Performance",
+      "zhLabel": "并发/队列/定时任务/性能",
+      "riskWeight": 2,
+      "source": "rule",
+      "evidence": [
+        {
+          "line": 22,
+          "keyword": "幂等",
+          "excerpt": "- **AC-002.4**: 对包含提示词、凭据样式、本机绝对路径与未知宿主扩展字段的合成恶意输入，输出中这些原值子串出现次数为 0；重复调用结果深度相等（纯函数幂等），输入对象不被修改。"
+        },
+        {
+          "line": 55,
+          "keyword": "锁",
+          "excerpt": "- **AC-007.1**: 全局壳层包含项目切换器、`DEPLOY_MODE=local（仅 127.0.0.1 · 合成样例）` 运行模式标识、4 宿主心跳（Claude Code / Codex / Orca / Python OT"
+        },
+        {
+          "line": 68,
+          "keyword": "锁",
+          "excerpt": "- **AC-008.6**: 独立折叠的企业治理区：认证与部署模式严格只读（清晰区分 `DEPLOY_MODE=local` 与 `DEPLOY_MODE=enterprise`，无任何关闭/降级 OIDC 的控件）；存储保留策略与受控清"
+        }
+      ]
+    },
+    {
+      "id": "data_privacy",
+      "label": "PII / Secrets / Encryption / Compliance",
+      "zhLabel": "隐私数据/加密/合规安全",
+      "riskWeight": 2,
+      "source": "rule+ai",
+      "evidence": [
+        {
+          "line": 17,
+          "keyword": "脱敏",
+          "excerpt": "### REQ-002: 未知字段严格脱敏（原值零出现）"
+        },
+        {
+          "line": 46,
+          "keyword": "脱敏",
+          "excerpt": "### REQ-006: 数据源契约、静态适配器与 100% 合成脱敏数据"
+        },
+        {
+          "line": 51,
+          "keyword": "合规",
+          "excerpt": "- **AC-006.4**: 数据集合规扫描：零真实企业日志、零真实凭据/Token、零内网域名或真实用户路径；所有占位路径为 `synthetic://` 或 `/synthetic/` 前缀；`unparsed_meta` 仅含六类元"
+        }
+      ]
+    },
+    {
+      "id": "cli_or_sdk",
+      "label": "CLI Tool / Library / Public Contract",
+      "zhLabel": "CLI工具/SDK/公开契约",
+      "riskWeight": 1,
+      "source": "rule",
+      "evidence": [
+        {
+          "line": 58,
+          "keyword": "SDK",
+          "excerpt": "- **AC-007.4**: 提供 3 类独立空态并可触发验证：「演示空态 / 首次上手」（无数据时提供一键加载脱敏合成样例与 SDK 接入向导入口）、「无待处理诊断」（全部静音或清零时展示已静音列表与一键恢复）、「筛选结果为空」（展示一"
+        },
+        {
+          "line": 79,
+          "keyword": "退出码",
+          "excerpt": "- **AC-010.2**: `package.json` 提供 `test`、`test:unit`、`test:e2e`、`build`、`build:check` 脚本；`tests/browser/e2e.mjs` 启动本地 `p"
+        },
+        {
+          "line": 81,
+          "keyword": "退出码",
+          "excerpt": "- **AC-010.4**: `.sop/config.json` 的 `L1`、`L2`、`L3` 全部填入真实可执行命令（非空数组）；新增 `.github/workflows/ci.yml`（运行门禁、单测、构建检查）与 `.git"
+        }
+      ]
+    }
+  ],
+  "ignoredNegations": [
+    {
+      "line": 30,
+      "reason": "negation_clause",
+      "excerpt": "不修改入参"
+    },
+    {
+      "line": 41,
+      "reason": "negation_clause",
+      "excerpt": "不修改原数组与元素"
+    },
+    {
+      "line": 73,
+      "reason": "negation_clause",
+      "excerpt": "不包含本机绝对路径"
+    },
+    {
+      "line": 83,
+      "reason": "out_of_scope_heading",
+      "excerpt": "## Out of Scope（本轮非目标）"
+    },
+    {
+      "line": 84,
+      "reason": "out_of_scope_section",
+      "excerpt": "- 本轮不落地真实 PostgreSQL / 真实数据库持久化、真实 OIDC 登录、真实受限容器执行器、真实 Egress Proxy 服务端与真实本机采集器后台服务进程；前端仅以 Demo 模拟态"
+    },
+    {
+      "line": 85,
+      "reason": "out_of_scope_section",
+      "excerpt": "- 本轮不接入任何真实企业日志、源码、内网域名、手机号、账号密钥或生产环境数据；`web/src/data.mjs` 与 Dry-Run 样例全部为合成脱敏内容。"
+    },
+    {
+      "line": 86,
+      "reason": "out_of_scope_section",
+      "excerpt": "- 本轮不引入任何第三方前端框架（React/Vue/Svelte）、构建打包器或运行时依赖，保持零第三方依赖原生 ESM。"
+    },
+    {
+      "line": 87,
+      "reason": "out_of_scope_section",
+      "excerpt": "- 本轮不实现 OTLP/gRPC（`:4317`）传输、不实现 MCP 中间人抓包、不实现自动改代码或自动部署。"
+    },
+    {
+      "line": 88,
+      "reason": "out_of_scope_section",
+      "excerpt": "- 本轮不修改 `main` 分支、不合并 PR、不推送 `gh-pages`；仅在隔离 Worktree 分支 `feat/t2-guanwei-upgrade` 完成开发与自测，等待测试质检独立盲"
+    }
+  ],
+  "requiredStages": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6"
+  ],
+  "stageDetails": [
+    {
+      "id": "S1",
+      "name": "Requirements & Acceptance Contract",
+      "zhName": "需求分析与验收契约",
+      "artifact": ".sop/current/01-req.md",
+      "vModelPair": "S5-L4 (UAT)"
+    },
+    {
+      "id": "S2",
+      "name": "System Architecture & Contracts",
+      "zhName": "架构与接口契约设计",
+      "artifact": ".sop/current/02-arch.md",
+      "vModelPair": "S5-L3 (System/E2E)"
+    },
+    {
+      "id": "S3",
+      "name": "Detailed Design & Task Slicing",
+      "zhName": "详细设计与任务切片",
+      "artifact": ".sop/current/03-design.md",
+      "vModelPair": "S5-L2 (Integration/Contract)"
+    },
+    {
+      "id": "S4",
+      "name": "Isolated Implementation & TDD",
+      "zhName": "隔离编码与 TDD 实现",
+      "artifact": "git branch/commits + unit tests",
+      "vModelPair": "S5-L1 (Static + Unit)"
+    },
+    {
+      "id": "S5",
+      "name": "4-Layer Verification & Anti-Cheat Gate",
+      "zhName": "四层测试验证与反作弊门禁",
+      "artifact": ".sop/current/05-verify-report.json",
+      "vModelPair": "All S1-S4 Layers"
+    },
+    {
+      "id": "S6",
+      "name": "Release Gate & Environment Smoke",
+      "zhName": "发布门禁与环境烟测",
+      "artifact": ".sop/current/06-release.md",
+      "vModelPair": "Prod/Staging Smoke"
+    }
+  ],
+  "requiredVerificationLevels": [
+    "L1",
+    "L2",
+    "L3",
+    "L4"
+  ],
+  "mandatoryChecks": [
+    "L1:static_lint_build",
+    "L2:unit_tests",
+    "S5:anti_cheat_diff_audit",
+    "L2:auth_negative_tests",
+    "L2:idempotency_and_replay_tests",
+    "L4:fresh_context_uat",
+    "L2:migration_up_and_rollback_tests",
+    "L2:existing_data_compatibility_tests",
+    "L3:e2e_critical_user_flow",
+    "L3:zero_console_and_page_errors",
+    "L2:timeout_retry_degradation_tests",
+    "L3:sandbox_or_contract_smoke",
+    "L2:concurrency_and_race_condition_tests",
+    "L3:latency_or_throughput_baseline",
+    "L1:secret_and_pii_leak_scan",
+    "L2:sanitization_and_redaction_tests",
+    "L2:cli_subprocess_blackbox_tests",
+    "L2:exit_code_and_json_contract_tests",
+    "S6:release_smoke_and_rollback_plan"
+  ],
+  "archRequirements": [
+    "security_and_permission_model",
+    "idempotency_and_audit_trail",
+    "schema_definition",
+    "migration_and_rollback_plan",
+    "api_contract_and_error_handling",
+    "timeout_and_fallback_strategy",
+    "concurrency_and_locking_strategy",
+    "pii_redaction_and_encryption"
+  ],
+  "extractedCandidateRequirements": [
+    "**项目**：观微（Guanwei）— 开源企业自托管 Agent 调试、监测与评测工作台",
+    "**迭代主题**：核心引擎模块化、高审美前端全线精修、预览服务加固、自动化测试与发布体系升级",
+    "**基线文档**：`docs/architecture-v1.2.md`（ADR-001 ~ ADR-007 企业架构基线）、`AGENTS.md`",
+    "**交付形态**：零第三方依赖原生 ESM（Node 18+ 与浏览器共用核心模块），静态部署到 `dist/`，可在 `127.0.0.1` 本机预览或发布 GitHub Pages。",
+    "**AC-001.2**: 输入为 `null`、数组、字符串、数字或 `undefined` 时返回结构化错误 `{ ok: false, error: { code: 'INVALID_INPUT', field, message } }`，函数不抛出未捕获错误。",
+    "**AC-002.1**: `safe` 仅包含 allowlist 声明的字段；任何未声明字段的原始值在 `safe`、`unparsedMeta` 与结果 JSON 序列化中计数为 0。",
+    "**AC-002.3**: 嵌套对象/数组内未知字段生成点分 `key_path`（如 `host_ext.experimental_blob`）；`unparsedMeta` 条目数受 `limits.maxEntries` 截断，截断时追加 `TRUNCATED` 记录且不保留任何片段文本。",
+    "**AC-002.4**: 对包含提示词、凭据样式、本机绝对路径与未知宿主扩展字段的合成恶意输入，输出中这些原值子串出现次数为 0；重复调用结果深度相等（纯函数幂等），输入对象不被修改。",
+    "**AC-003.2**: 长耗时瓶颈规则 `SLOW_BOTTLENECK`：Span 耗时 `>= thresholdMs` 时命中（等值边界命中，少 1ms 不命中），`observed` 与 `threshold` 数值完整且可比较。",
+    "**AC-003.3**: 返回体超限规则 `LARGE_PAYLOAD`：`payloadBytes >= thresholdBytes` 时命中；`payloadBytes` 缺失时不得误判为命中，并输出非空 `missingEvidenceReason`；命中条目 `evidenceKind: '观测事实'`。",
+    "**AC-004.1**: 返回 `{ roots, lanes, missingParents, cycles }`；合法父子关系构建为嵌套 `children` 树，顶层节点进入 `roots`，每个节点保留原始 `span` 数据。",
+    "**AC-004.2**: 同一父节点下时间重叠的兄弟 Span 归入 `lanes` 并行泳道，每个泳道含 `laneId` 与按开始时间排序的 `spanIds`，并标记 `parallel: true`。"
+  ]
+}
