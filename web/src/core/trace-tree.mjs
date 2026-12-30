@@ -230,14 +230,14 @@ export function buildTraceTree(spans = []) {
     }
   };
 
-  collectGroupLanes(roots, null);
-  for (const root of roots) assignDepthAndLanes(root, 0);
-
   // 断链缺口节点起始时间取最小子节点起始时间，便于时间轴展示
   for (const gapNode of gapNodes.values()) {
     const starts = gapNode.children.map((c) => c.startMs).filter((v) => typeof v === 'number');
     gapNode.startMs = starts.length > 0 ? Math.min(...starts) : null;
   }
+
+  collectGroupLanes(roots, null);
+  for (const root of roots) assignDepthAndLanes(root, 0);
 
   const missingParents = Array.from(gapNodes.values()).map((gapNode) => ({
     missingParentId: gapNode.missingParentId,

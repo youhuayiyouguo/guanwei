@@ -148,7 +148,7 @@ export function summarizeMetrics(runs = []) {
     okCount,
     warnCount,
     errorCount,
-    successRate: total > 0 ? round2((okCount / total) * 100) : 0,
+    successRate: total > 0 ? round2(((total - errorCount) / total) * 100) : 0,
     avgDurationMs: durationCount > 0 ? round2(durationSum / durationCount) : 0,
     p95DurationMs: p95Index >= 0 ? round2(durations[p95Index]) : 0,
     totalTokens: Math.round(totalTokens),

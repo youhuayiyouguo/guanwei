@@ -113,7 +113,7 @@ test('[AC-005.2] summarizeMetrics 空/单条/极值均无 NaN 与 Infinity', () 
   assert.equal(mixed.okCount, 1);
   assert.equal(mixed.warnCount, 1);
   assert.equal(mixed.errorCount, 1);
-  assert.equal(mixed.successRate, 33.33);
+  assert.equal(mixed.successRate, 66.67);
   assert.equal(mixed.avgDurationMs, 3000);
   assert.equal(mixed.totalCost, 2);
   assert.equal(mixed.unpricedCount, 1);
