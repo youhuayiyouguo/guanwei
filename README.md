@@ -9,7 +9,8 @@
 - **零依赖核心引擎**（`web/src/core/`、`web/src/sources/`，Node 18+ 与浏览器共用纯函数）：白名单事件归一化、未知字段元信息脱敏、4 类确定性诊断规则、调用树/并行泳道/断链缺口、指标与费用统计、评测样本波动统计、`static-demo` 数据源与 `local-http` 预留契约；
 - **安全加固的本地预览与构建**（`scripts/`）：仅监听 `127.0.0.1`、严格路径穿越阻断与 CSP 响应头；`dist/` + `manifest.json`（SHA-256）与构建产物安全扫描；
 - **自动化测试与发布门禁**（`tests/`、`docs/workflows/`）：`node:test` 单元测试与无头 Chrome E2E、CI 与 GitHub Pages 发布工作流模板；
-- **完整企业自托管架构基线**（[docs/architecture-v1.2.md](docs/architecture-v1.2.md)）：OTLP/HTTP（`:4318`）、默认无正文与未知字段元数据降级、PostgreSQL 时间分区、零数据库凭证受限评测容器 + 独立出口代理。
+- **完整企业自托管架构基线**（[docs/architecture-v1.2.md](docs/architecture-v1.2.md)）：OTLP/HTTP（`:4318`）、默认无正文与未知字段元数据降级、PostgreSQL 时间分区、零数据库凭证受限评测容器 + 独立出口代理；
+- **架构与阶段 0 实测文档**：最新架构方案见 [docs/architecture-v1.5.md](docs/architecture-v1.5.md)，阶段 0 候选宿主 OTel 实测定案矩阵见 [docs/stage0-host-otel-matrix.md](docs/stage0-host-otel-matrix.md)。
 
 ---
 
@@ -62,6 +63,8 @@ guanwei/
 ├── tests/                     # node:test 单测 + tests/browser E2E
 ├── docs/workflows/            # CI 与 GitHub Pages 发布工作流模板（复制到 .github/workflows/ 启用）
 ├── docs/architecture-v1.2.md  # 企业自托管架构与首版实施方案（v1.2 基线）
+├── docs/architecture-v1.5.md  # 企业自托管产品架构与实施方案（v1.5 定稿）
+├── docs/stage0-host-otel-matrix.md # 阶段 0 候选宿主 OTel 实测定案矩阵
 └── LICENSE                    # Apache-2.0
 ```
 
