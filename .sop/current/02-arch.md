@@ -72,7 +72,7 @@
   - 产物安全扫描 `scanArtifacts(distDir)`：阻断规则包括本机绝对路径（`/Users/`、`/home/`、`C:\Users\`）、凭据模式（`AKIA...`、`ghp_...`、`sk-live-...`、`BEGIN PRIVATE KEY`）、提示词/源码泄露标记（`RAW_PROMPT_BODY`、`SOURCE_CODE_DUMP` 等测试敏感词）、外链 CDN（`cdn.jsdelivr.net`、`unpkg.com`、`cdnjs.cloudflare.com`、`fonts.googleapis.com`、`googleapis.com`）；命中即打印文件与行号并退出 1。
   - `package.json` 脚本：`test`（`npm run test:unit && npm run test:e2e`）、`test:unit`（`node --test tests/*.test.mjs`）、`test:e2e`（`node tests/browser/e2e.mjs`）、`build`（`node scripts/build.mjs`）、`build:check`（`node scripts/build.mjs --check`，构建并重新校验 manifest 与安全扫描）、`preview`。
   - `.sop/config.json`：L1 运行 `node --check` 全源文件语法检查与 `node scripts/build.mjs --check`；L2 运行 `node --test tests/*.test.mjs`；L3 运行 `node tests/browser/e2e.mjs`。
-  - CI：`.github/workflows/ci.yml`（push/PR：setup-node 22、`solo-sop` 不可用则直接运行 npm 脚本，执行 L1/L2/L3 与 build:check）；`.github/workflows/deploy-pages.yml`（main push 或手动触发：build → 校验 manifest SHA-256 → upload-pages-artifact → deploy-pages）。
+  - CI：工作流模板归档于 `docs/workflows/ci.yml`（push/PR：setup-node 22、`solo-sop` 不可用则直接运行 npm 脚本，执行 L1/L2/L3 与 build:check）；`docs/workflows/deploy-pages.yml`（main push 或手动触发：build → 校验 manifest SHA-256 → upload-pages-artifact → deploy-pages）；仓库内不保留 `.github/workflows/`，拥有 `workflow` 权限的仓库/Fork 复制到 `.github/workflows/` 即可启用。
 - **Consequences**：本地与 CI 使用同一套脚本；`dist/` 是可校验、可回滚的发布单元。
 
 ## 安全与权限设计（security_and_permission_model）
@@ -125,5 +125,5 @@
 ## Rollback Strategy（回滚策略）
 - 代码回滚：本轮全部改动位于独立 Worktree 分支 `feat/t2-guanwei-upgrade`；如需回退，可 `git revert` 对应 TASK 提交或删除分支，`main` 基线 `2981077` 保持不动。
 - 产物回滚：`dist/manifest.json` 记录每个文件 SHA-256 与 `buildVersion`；GitHub Pages 发布工作流在部署前重新校验 manifest，异常时终止发布；回滚即用上一版本源码重新构建发布。
-- 配置回滚：`.sop/config.json`、`package.json`、`.github/workflows/*` 均可随提交整体回退；不影响现有 `main` 上的仓库协议与架构文档。
+- 配置回滚：`.sop/config.json`、`package.json`、`docs/workflows/*` 均可随提交整体回退；不影响现有 `main` 上的仓库协议与架构文档。
 - 数据回滚：合成数据集为静态文件，无持久化迁移；浏览器 `localStorage` 仅存 UI 偏好，可在设置中清除或忽略。

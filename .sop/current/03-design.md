@@ -33,13 +33,13 @@
   - Files: `scripts/preview-server.mjs`, `tests/preview-server.test.mjs`
 - **TASK-010** [REQ-010] [ADR-007]: 实现构建脚本 `build.mjs`（dist + manifest SHA-256 + 安全扫描）、单元测试与无头 Chrome E2E（三视口/双主题/交互全链路）、补齐 package.json 脚本。
   - Files: `scripts/build.mjs`, `tests/build.test.mjs`, `tests/browser/e2e.mjs`, `package.json`
-- **TASK-011** [REQ-010] [ADR-007]: 新增 CI 与 Pages 发布工作流，补齐 `.sop/config.json` 的 L1/L2/L3 真实命令并更新 README 使用说明。
-  - Files: `.github/workflows/ci.yml`, `.github/workflows/deploy-pages.yml`, `.sop/config.json`, `README.md`
+- **TASK-011** [REQ-010] [ADR-007]: 新增 CI 与 Pages 发布工作流模板（归档至 `docs/workflows/`），补齐 `.sop/config.json` 的 L1/L2/L3 真实命令并更新 README 使用说明。
+  - Files: `docs/workflows/ci.yml`, `docs/workflows/deploy-pages.yml`, `.sop/config.json`, `README.md`
 - **TASK-012** [REQ-001] [REQ-002] [REQ-003] [REQ-004] [REQ-005] [REQ-007] [REQ-008]: 全量回归与视觉自检（三视口 × 双主题截图审阅、`solo-sop verify`、`solo-sop diff-audit`）。
-  - Files: `web/src/*`, `scripts/*`, `tests/*`, `.github/workflows/*`, `package.json`, `.sop/config.json`, `README.md`
+  - Files: `web/src/*`, `scripts/*`, `tests/*`, `docs/workflows/*`, `package.json`, `.sop/config.json`, `README.md`
 
 ## Scope Guard 允许改动范围汇总
-- Files: `web/src/*`, `scripts/*`, `tests/*`, `.github/workflows/*`, `package.json`, `.sop/config.json`, `README.md`
+- Files: `web/src/*`, `scripts/*`, `tests/*`, `docs/workflows/*`, `package.json`, `.sop/config.json`, `README.md`
 
 ## V-Model AC ↔ Verification Matrix
 

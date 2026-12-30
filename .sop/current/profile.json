@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.1.0",
-  "generatedAt": "2026-12-30T07:20:06.963Z",
+  "generatedAt": "2026-12-30T08:37:48.384Z",
   "sourceFile": ".sop/current/01-req.md",
-  "specSha256": "08b2e3b4ea8ca036c35ea2911f443f9f4fe314dcac89eb0c996872809f4178c7",
+  "specSha256": "fb674b8e6104fc3ed19936f9c0021e16449e99a56b18ba65a70c9f35683e6b11",
   "changeType": "new_feature",
   "riskLevel": "critical",
   "riskScore": 13,
@@ -13,7 +13,7 @@
       "label": "Auth / Permissions / Payment / Funds",
       "zhLabel": "鉴权/权限/支付/资金",
       "riskWeight": 3,
-      "source": "rule+ai",
+      "source": "rule",
       "evidence": [
         {
           "line": 42,
@@ -61,7 +61,7 @@
       "label": "User Interface & Interactive Flow",
       "zhLabel": "前端界面与交互流程",
       "riskWeight": 1,
-      "source": "rule+ai",
+      "source": "rule",
       "evidence": [
         {
           "line": 4,
@@ -133,7 +133,7 @@
       "label": "PII / Secrets / Encryption / Compliance",
       "zhLabel": "隐私数据/加密/合规安全",
       "riskWeight": 2,
-      "source": "rule+ai",
+      "source": "rule",
       "evidence": [
         {
           "line": 17,
@@ -172,7 +172,7 @@
         {
           "line": 81,
           "keyword": "退出码",
-          "excerpt": "- **AC-010.4**: `.sop/config.json` 的 `L1`、`L2`、`L3` 全部填入真实可执行命令（非空数组）；新增 `.github/workflows/ci.yml`（运行门禁、单测、构建检查）与 `.git"
+          "excerpt": "- **AC-010.4**: `.sop/config.json` 的 `L1`、`L2`、`L3` 全部填入真实可执行命令（非空数组）；新增工作流模板 `docs/workflows/ci.yml`（运行门禁、单测、构建检查）与 `do"
         }
       ]
     }

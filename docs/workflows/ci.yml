@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: L1 syntax check
+        run: |
+          node --check scripts/preview-server.mjs
+          node --check scripts/build.mjs
+          find web/src tests -name '*.mjs' -print0 | xargs -0 -n1 node --check
+
+      - name: L2 unit tests
+        run: npm run test:unit
+
+      - name: L1 build and artifact security scan
+        run: npm run build:check
+
+      - name: L3 e2e with headless Chrome
+        run: npm run test:e2e

@@ -8,7 +8,7 @@
 - **高审美前端工作台**（`web/src/`，零第三方依赖原生 ESM）：Light-first 温润瓷白 + 精致暗夜 Obsidian 双主题，覆盖「总览与诊断收件箱」「沉浸式轨迹调试器」「回归验证中心」「接入与治理」四大工作区，支持 `¥ / $` 切换、`⌘K` 命令面板、三类独立空态与三视口响应式；
 - **零依赖核心引擎**（`web/src/core/`、`web/src/sources/`，Node 18+ 与浏览器共用纯函数）：白名单事件归一化、未知字段元信息脱敏、4 类确定性诊断规则、调用树/并行泳道/断链缺口、指标与费用统计、评测样本波动统计、`static-demo` 数据源与 `local-http` 预留契约；
 - **安全加固的本地预览与构建**（`scripts/`）：仅监听 `127.0.0.1`、严格路径穿越阻断与 CSP 响应头；`dist/` + `manifest.json`（SHA-256）与构建产物安全扫描；
-- **自动化测试与发布门禁**（`tests/`、`.github/workflows/`）：`node:test` 单元测试与无头 Chrome E2E、CI 与 GitHub Pages 发布工作流；
+- **自动化测试与发布门禁**（`tests/`、`docs/workflows/`）：`node:test` 单元测试与无头 Chrome E2E、CI 与 GitHub Pages 发布工作流模板；
 - **完整企业自托管架构基线**（[docs/architecture-v1.2.md](docs/architecture-v1.2.md)）：OTLP/HTTP（`:4318`）、默认无正文与未知字段元数据降级、PostgreSQL 时间分区、零数据库凭证受限评测容器 + 独立出口代理。
 
 ---
@@ -37,6 +37,15 @@ npm run build         # 生成 dist/ 与 dist/manifest.json（含安全扫描）
 npm run build:check   # 构建并校验 manifest 完整性与必需产物
 ```
 
+## CI 与 GitHub Pages 工作流模板
+
+CI 与 GitHub Pages 发布工作流模板位于 `docs/workflows/`（`ci.yml`、`deploy-pages.yml`），仓库默认不在 `.github/workflows/` 中启用。拥有 `workflow` 权限的仓库或 Fork 将模板复制到 `.github/workflows/` 即可启用 GitHub Actions：
+
+```bash
+mkdir -p .github/workflows
+cp docs/workflows/*.yml .github/workflows/
+```
+
 ## 项目结构
 
 ```text
@@ -51,7 +60,7 @@ guanwei/
 │   ├── preview-server.mjs     # 仅绑定 127.0.0.1 的加固静态预览服务
 │   └── build.mjs              # dist + manifest SHA-256 + 产物安全扫描
 ├── tests/                     # node:test 单测 + tests/browser E2E
-├── .github/workflows/         # CI 与 GitHub Pages 发布工作流
+├── docs/workflows/            # CI 与 GitHub Pages 发布工作流模板（复制到 .github/workflows/ 启用）
 ├── docs/architecture-v1.2.md  # 企业自托管架构与首版实施方案（v1.2 基线）
 └── LICENSE                    # Apache-2.0
 ```

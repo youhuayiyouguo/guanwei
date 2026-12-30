@@ -78,7 +78,7 @@
 - **AC-010.1**: `tests/*.test.mjs` 使用 Node 18+ 原生 `node:test` 与 `node:assert/strict`，覆盖 schema、redaction、diagnostics、trace-tree、metrics、source-contract、trace-ui、preview-server 的正常路径、恶意输入与边界条件；每条用例注释或标题绑定 `[AC-xxx.y]`，禁止 `.skip`/`.only`/空断言/弱化断言。
 - **AC-010.2**: `package.json` 提供 `test`、`test:unit`、`test:e2e`、`build`、`build:check` 脚本；`tests/browser/e2e.mjs` 启动本地 `preview-server.mjs` 并驱动本机无头 Chrome 实测 1440×900 / 1024×768 / 390×844 三视口、Light/Dark 双主题、0 console error / 0 pageerror / 0 外链请求、搜索焦点与选区保持、静音与撤销、Dry-Run 实时脱敏、评测 `simulated` 流转、键盘导航与 0 横向溢出，输出结构化结果并以退出码反映成败。
 - **AC-010.3**: `scripts/build.mjs` 以 `web/src/` 为唯一构建源输出 `dist/`，复制全部静态资源并生成 `dist/manifest.json`（列出每个文件的相对路径、字节数与 SHA-256 及构建版本）；内嵌产物安全扫描：零本机绝对路径、零凭据/Token、零原始提示词/源码泄露标记、零外链 CDN 引用，命中即构建失败退出非 0。
-- **AC-010.4**: `.sop/config.json` 的 `L1`、`L2`、`L3` 全部填入真实可执行命令（非空数组）；新增 `.github/workflows/ci.yml`（运行门禁、单测、构建检查）与 `.github/workflows/deploy-pages.yml`（基于 `dist/` + `manifest.json` 校验后发布 GitHub Pages）；`solo-sop gate --stage S1|S2|S3`、`solo-sop verify`、`solo-sop diff-audit` 全部退出码 0。
+- **AC-010.4**: `.sop/config.json` 的 `L1`、`L2`、`L3` 全部填入真实可执行命令（非空数组）；新增工作流模板 `docs/workflows/ci.yml`（运行门禁、单测、构建检查）与 `docs/workflows/deploy-pages.yml`（基于 `dist/` + `manifest.json` 校验后发布 GitHub Pages），仓库内不保留 `.github/workflows/` 目录，拥有 `workflow` 权限的仓库/Fork 复制到 `.github/workflows/` 即可启用；`solo-sop gate --stage S1|S2|S3`、`solo-sop verify`、`solo-sop diff-audit` 全部退出码 0。
 
 ## Out of Scope（本轮非目标）
 - 本轮不落地真实 PostgreSQL / 真实数据库持久化、真实 OIDC 登录、真实受限容器执行器、真实 Egress Proxy 服务端与真实本机采集器后台服务进程；前端仅以 Demo 模拟态与只读治理视图表达。

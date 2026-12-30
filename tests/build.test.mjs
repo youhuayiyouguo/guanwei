@@ -139,7 +139,7 @@ test('[AC-010.3] 安全扫描拦截绝对路径、凭据、原始提示词/源�
   }
 });
 
-test('[AC-010.4] package.json 脚本、.sop/config.json 与 CI/Pages 工作流配置完整', () => {
+test('[AC-010.4] package.json 脚本、.sop/config.json 与 CI/Pages 工作流模板完整', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   for (const script of ['test', 'test:unit', 'test:e2e', 'build', 'build:check', 'preview']) {
     assert.equal(typeof pkg.scripts[script], 'string', `缺少 npm 脚本 ${script}`);
@@ -161,12 +161,12 @@ test('[AC-010.4] package.json 脚本、.sop/config.json 与 CI/Pages 工作流�
   assert.ok(sop.verification.L2.join(' ').includes('node --test'));
   assert.ok(sop.verification.L3.join(' ').includes('e2e.mjs'));
 
-  const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const ci = fs.readFileSync(path.join(ROOT, 'docs/workflows/ci.yml'), 'utf8');
   assert.ok(ci.includes('npm run test:unit'));
   assert.ok(ci.includes('npm run build:check'));
   assert.ok(ci.includes('npm run test:e2e'));
 
-  const deploy = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy-pages.yml'), 'utf8');
+  const deploy = fs.readFileSync(path.join(ROOT, 'docs/workflows/deploy-pages.yml'), 'utf8');
   assert.ok(deploy.includes('npm run build'));
   assert.ok(deploy.includes('manifest.json'));
   assert.ok(deploy.includes('upload-pages-artifact'));
