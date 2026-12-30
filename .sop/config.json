@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "1.0.0",
+  "stack": "node",
+  "mainBranches": [
+    "main",
+    "master"
+  ],
+  "verification": {
+    "L1": [
+      "node --check web/src/app.mjs && node --check web/src/data.mjs && node --check scripts/preview-server.mjs"
+    ],
+    "L2": [],
+    "L3": []
+  },
+  "diffAudit": {
+    "strict": true,
+    "ignorePaths": [
+      ".sop/",
+      "docs/"
+    ]
+  },
+  "traceability": {
+    "testFileGlobs": [
+      "test",
+      "tests",
+      "spec",
+      "e2e"
+    ]
+  }
+}

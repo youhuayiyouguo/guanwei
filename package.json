@@ -1,0 +1,11 @@
+{
+  "name": "guanwei",
+  "version": "0.1.0-preview",
+  "private": true,
+  "description": "观微（Guanwei）— 开源企业自托管 Agent 调试、监测与评测工作台（前端交互原型）",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "preview": "node scripts/preview-server.mjs"
+  }
+}
