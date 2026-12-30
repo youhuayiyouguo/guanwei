@@ -43,6 +43,8 @@ const state = {
   selectedRunId: null,
   selectedSpanId: null,
   highlightSpanId: null,
+  locateMissingSpanId: null,
+  rawTraceView: false,
   inspectorTab: 'summary',
   sdkTab: 'claude',
   dryRunText: DRY_RUN_DEFAULT_TEXT,
@@ -214,6 +216,8 @@ function setView(view, { scroll = true } = {}) {
       state.selectedSpanId = null;
       state.highlightSpanId = null;
     }
+    state.locateMissingSpanId = null;
+    state.rawTraceView = false;
   }
   render({ keepScroll: !scroll });
 }
@@ -222,21 +226,15 @@ function setView(view, { scroll = true } = {}) {
 function selectSpan(spanId, options = {}) {
   if (!spanId) return;
   const project = getProject();
+  const main = $('mainView');
   state.selectedSpanId = spanId;
-  if (!options.keepHighlight) state.highlightSpanId = options.highlight || null;
-  else if (options.highlight) state.highlightSpanId = options.highlight;
-  const rows = Array.from(document.querySelectorAll('#traceList .trace-row'));
-  for (const row of rows) {
-    const selected = row.dataset.spanId === spanId;
-    row.classList.toggle('is-selected', selected);
-    row.setAttribute('aria-selected', selected ? 'true' : 'false');
-    row.tabIndex = selected ? 0 : -1;
-    row.classList.toggle('is-highlight', Boolean(state.highlightSpanId) && row.dataset.spanId === state.highlightSpanId);
-  }
-  const inspector = $('inspectorPanel');
-  if (inspector) inspector.innerHTML = renderTracesInspector({ project, state });
+  state.highlightSpanId = spanId;
+  state.locateMissingSpanId = null;
+  state.rawTraceView = false;
+  // 整体重渲染调用树/诊断与证据导航/详情，保证三者同步且只有当前项标为「已定位」。
+  if (main) main.innerHTML = renderTraces({ project, state, projects: state.projectList });
   if (options.focusRow) {
-    const selectedRow = rows.find((row) => row.dataset.spanId === spanId);
+    const selectedRow = document.querySelector('.trace-row.is-selected');
     if (selectedRow) selectedRow.focus({ preventScroll: false });
   }
 }
@@ -248,16 +246,32 @@ function jumpToEvidence(runId, spanId) {
     toast('未找到对应运行记录');
     return;
   }
+  const hasSpan = Boolean(spanId) && ((run.spans || []).some((span) => span && span.id === spanId) || String(spanId).startsWith('gap:'));
   state.selectedRunId = run.id;
-  state.selectedSpanId = spanId || (run.spans[0] ? run.spans[0].id : null);
-  state.highlightSpanId = spanId || null;
   state.inspectorTab = 'summary';
   state.view = 'traces';
+  state.rawTraceView = false;
   hideToast();
   closeDrawer();
-  render();
-  const selectedRow = document.querySelector('.trace-row.is-selected');
-  if (selectedRow) selectedRow.focus({ preventScroll: true });
+  if (hasSpan) {
+    state.selectedSpanId = spanId;
+    state.highlightSpanId = spanId;
+    state.locateMissingSpanId = null;
+    render();
+    const selectedRow = document.querySelector('.trace-row.is-selected');
+    if (selectedRow) selectedRow.focus({ preventScroll: true });
+  } else {
+    // 证据缺失：明确提示并允许查看原轨迹，绝不回退选中或标记其他步骤。
+    state.selectedSpanId = null;
+    state.highlightSpanId = null;
+    state.locateMissingSpanId = spanId || '';
+    render();
+    const alert = document.querySelector('[data-testid="missing-evidence-alert"]');
+    if (alert) {
+      alert.setAttribute('tabindex', '-1');
+      alert.focus({ preventScroll: true });
+    }
+  }
 }
 
 function openRun(runId) {
@@ -267,6 +281,8 @@ function openRun(runId) {
   state.selectedRunId = run.id;
   state.selectedSpanId = null;
   state.highlightSpanId = null;
+  state.locateMissingSpanId = null;
+  state.rawTraceView = false;
   state.inspectorTab = 'summary';
   state.view = 'traces';
   hideToast();
@@ -679,6 +695,8 @@ function switchProject(projectId) {
   state.selectedRunId = null;
   state.selectedSpanId = null;
   state.highlightSpanId = null;
+  state.locateMissingSpanId = null;
+  state.rawTraceView = false;
   state.demoEmpty = false;
   hideToast();
   render();
@@ -791,6 +809,22 @@ function handleAction(action, target) {
     case 'select-span':
       selectSpan(target.dataset.spanId, { focusRow: false });
       break;
+    case 'view-raw-trace': {
+      state.selectedRunId = target.dataset.run || state.selectedRunId;
+      state.selectedSpanId = null;
+      state.highlightSpanId = null;
+      state.locateMissingSpanId = null;
+      state.rawTraceView = true;
+      state.inspectorTab = 'summary';
+      hideToast();
+      render();
+      const notice = document.querySelector('[data-testid="raw-trace-notice"]');
+      if (notice) {
+        notice.setAttribute('tabindex', '-1');
+        notice.focus({ preventScroll: true });
+      }
+      break;
+    }
     case 'set-insp-tab':
       state.inspectorTab = target.dataset.tab || 'summary';
       updateInspectorOnly();
@@ -906,6 +940,8 @@ function onDocumentChange(event) {
     state.selectedRunId = target.value;
     state.selectedSpanId = null;
     state.highlightSpanId = null;
+    state.locateMissingSpanId = null;
+    state.rawTraceView = false;
     state.inspectorTab = 'summary';
     render({ keepScroll: true });
   } else if (target.dataset && target.dataset.filter === 'host') {

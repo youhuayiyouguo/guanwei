@@ -63,25 +63,93 @@ export function flattenTraceTree(tree) {
   return flat;
 }
 
+function evidenceLabel(diag, index, total) {
+  if (total <= 1) return null;
+  if (diag.ruleId === RULE_IDS.REPEAT_FAILURE_LOOP) return `第 ${index + 1} 次，共 ${total} 次`;
+  return `证据 ${index + 1}/${total}`;
+}
+
+function evidenceButtonLabel(diag, index, total) {
+  if (total <= 1) return null;
+  if (diag.ruleId === RULE_IDS.REPEAT_FAILURE_LOOP) return `第 ${index + 1} 次`;
+  return `证据 ${index + 1}/${total}`;
+}
+
 export function getTraceModel({ project, state = {} } = {}) {
   const runs = project?.runs || [];
   const run = runs.find((item) => item.id === state.selectedRunId) || runs[0] || null;
-  if (!run) return { run: null, flat: [], tree: null, diagnostics: [], selected: null, evidenceIds: new Set() };
+  if (!run) {
+    return {
+      run: null,
+      flat: [],
+      tree: null,
+      diagnostics: [],
+      nonHitDiagnostics: [],
+      diagGroups: [],
+      selected: null,
+      evidenceIds: new Set(),
+      evidenceMeta: new Map(),
+      missingEvidence: null,
+      rawView: false
+    };
+  }
   const spans = (run.spans || []).map((span) => ({ ...span, traceId: run.id }));
   const tree = buildTraceTree(spans);
   const flat = flattenTraceTree(tree);
-  const diagnostics = runDiagnostics({ spans });
+  const allDiagnostics = runDiagnostics({ spans });
+  // 两页一致：只有命中项（hit !== false）才列为待处理；证据不足项单列提示。
+  const diagnostics = allDiagnostics.filter((diag) => diag.hit !== false);
+  const nonHitDiagnostics = allDiagnostics.filter((diag) => diag.hit === false);
+  const findEntry = (spanId) => flat.find((entry) => entry.node.id === spanId || entry.node.spanId === spanId) || null;
   const evidenceIds = new Set();
-  for (const diag of diagnostics) {
-    for (const id of diag.spanIds) evidenceIds.add(id);
-  }
-  let selectedId = state.selectedSpanId;
-  if (!selectedId || !flat.some((entry) => entry.node.id === selectedId)) {
+  const evidenceMeta = new Map();
+  const diagGroups = diagnostics.map((diag) => {
+    const total = diag.spanIds.length;
+    const items = diag.spanIds.map((spanId, index) => {
+      const match = findEntry(spanId);
+      const nodeId = match ? match.node.id : null;
+      const label = evidenceLabel(diag, index, total);
+      const buttonLabel = evidenceButtonLabel(diag, index, total);
+      if (nodeId) {
+        evidenceIds.add(nodeId);
+        if (!evidenceMeta.has(nodeId)) evidenceMeta.set(nodeId, []);
+        evidenceMeta.get(nodeId).push({
+          diagId: diag.id,
+          ruleId: diag.ruleId,
+          severity: diag.severity,
+          title: diag.title,
+          ruleName: RULE_SHORT[diag.ruleId] || diag.ruleId,
+          index,
+          total,
+          label,
+          buttonLabel
+        });
+      }
+      return { spanId, nodeId, exists: Boolean(nodeId), index, total, label, buttonLabel };
+    });
+    return { diag, items, hasMissing: items.some((item) => !item.exists) };
+  });
+
+  const requested = state.selectedSpanId;
+  const hasMissingFlag = state.locateMissingSpanId !== null && state.locateMissingSpanId !== undefined;
+  let missingEvidence = null;
+  let rawView = Boolean(state.rawTraceView);
+  let selected = null;
+  if (hasMissingFlag) {
+    missingEvidence = { runId: run.id, spanId: state.locateMissingSpanId };
+    rawView = true;
+  } else if (requested) {
+    const match = findEntry(requested);
+    if (match) selected = match;
+    else {
+      missingEvidence = { runId: run.id, spanId: requested };
+      rawView = true;
+    }
+  } else if (!rawView) {
     const firstEvidence = flat.find((entry) => evidenceIds.has(entry.node.id)) || flat[0];
-    selectedId = firstEvidence ? firstEvidence.node.id : null;
+    selected = firstEvidence || null;
   }
-  const selected = flat.find((entry) => entry.node.id === selectedId) || null;
-  return { run, tree, flat, diagnostics, selected, evidenceIds };
+  return { run, tree, flat, diagnostics, nonHitDiagnostics, diagGroups, selected, evidenceIds, evidenceMeta, missingEvidence, rawView };
 }
 
 function trackSvg(node, totalMs) {
@@ -94,7 +162,7 @@ function trackSvg(node, totalMs) {
   return `<svg class="wf-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="wf-rect ${esc(statusCls)}" x="${x.toFixed(2)}" y="1" width="${width.toFixed(2)}" height="4" rx="2"></rect></svg>`;
 }
 
-function rowTags(entry, evidenceIds, highlightId) {
+function rowTags(entry, evidenceIds, highlightId, evidenceMeta) {
   const { node } = entry;
   const tags = [];
   if (node.isGap) {
@@ -115,7 +183,9 @@ function rowTags(entry, evidenceIds, highlightId) {
     tags.push(`<span class="badge badge-accent badge-xs">${icon('layers', 10)}并行泳道 ${entry.laneIndex + 1}/${entry.laneTotal}</span>`);
   }
   if (evidenceIds.has(node.id)) {
-    tags.push(`<span class="badge badge-evidence badge-xs">${icon('shield', 10)}诊断证据</span>`);
+    const metas = evidenceMeta?.get(node.id) || [];
+    const ordinal = metas.find((meta) => meta.label);
+    tags.push(`<span class="badge badge-evidence badge-xs">${icon('shield', 10)}${esc(ordinal ? ordinal.label : '诊断证据')}</span>`);
   }
   if (highlightId && highlightId === node.id) {
     tags.push(`<span class="badge badge-accent badge-xs">${icon('eye', 10)}已定位</span>`);
@@ -123,7 +193,7 @@ function rowTags(entry, evidenceIds, highlightId) {
   return tags.join('');
 }
 
-function renderSpanRow(entry, { selectedId, highlightId, evidenceIds, totalMs }) {
+function renderSpanRow(entry, { selectedId, highlightId, evidenceIds, evidenceMeta, totalMs }) {
   const { node } = entry;
   const kindMeta = node.isGap ? KIND_META.gap : KIND_META[node.kind] || KIND_META.tool;
   const isSelected = node.id === selectedId;
@@ -145,7 +215,7 @@ function renderSpanRow(entry, { selectedId, highlightId, evidenceIds, totalMs })
       <span class="trace-kind is-${esc(node.isGap ? 'gap' : node.kind)}" title="${esc(kindMeta.label)}">${icon(kindMeta.icon, 13)}</span>
       <span class="trace-name-wrap">
         <span class="trace-name">${esc(node.name)}</span>
-        <span class="trace-tags">${rowTags(entry, evidenceIds, highlightId)}</span>
+        <span class="trace-tags">${rowTags(entry, evidenceIds, highlightId, evidenceMeta)}</span>
       </span>
     </span>
     <span class="wf-track" aria-hidden="true">${trackSvg(node, totalMs)}</span>
@@ -192,8 +262,9 @@ function barCompareSvg(baseValue, currentValue) {
   </svg>`;
 }
 
-function renderSummaryTab(run, entry) {
+function renderSummaryTab(run, entry, evidenceMetaList = []) {
   const { node } = entry;
+  const ordinalMeta = evidenceMetaList.find((meta) => meta.label) || null;
   if (node.isGap) {
     return `<div class="callout callout-warn">
         <p class="callout-title">${icon('alert', 14)}断链缺口 · 缺失父 Span <code class="mono">${esc(node.missingParentId)}</code></p>
@@ -214,12 +285,16 @@ function renderSummaryTab(run, entry) {
     ? `输入 ${fmtTokens(span.tokens.in)} / 输出 ${fmtTokens(span.tokens.out)}${span.tokens.cache_read ? ` / 缓存命中 ${fmtTokens(span.tokens.cache_read)}` : ''}`
     : '未上报';
   return `<div class="callout">
-      <p class="callout-title">${esc(span.name)}</p>
+      <div class="callout-head">
+        <p class="callout-title">${esc(span.name)}</p>
+        ${ordinalMeta ? `<span class="badge badge-evidence badge-xs">${icon('shield', 10)}${esc(ordinalMeta.label)}</span>` : ''}
+      </div>
       <p class="callout-desc">${esc(span.summary || '该步骤未提供人话摘要。')}</p>
     </div>
     <div class="kv-grid">
       ${kvRow('步骤类型', esc(kindLabel))}
       ${kvRow('执行状态', esc(statusText))}
+      ${ordinalMeta ? kvRow('证据位置', `<span class="badge badge-evidence badge-xs">${esc(ordinalMeta.label)}</span>`) : ''}
       ${kvRow('单步耗时', `<span class="num">${fmtMs(span.durationMs)}</span>`)}
       ${span.model ? kvRow('调用模型', `<span class="mono">${esc(span.model)}</span>`) : ''}
       ${span.tokens ? kvRow('Token 用量', `<span class="num">${tokenText}</span>`) : ''}
@@ -313,8 +388,14 @@ function renderProtocolTab(run, entry) {
 
 export function renderTracesInspector({ project, state = {} } = {}) {
   const model = getTraceModel({ project, state });
-  const { run, selected } = model;
+  const { run, selected, missingEvidence, rawView, evidenceMeta } = model;
   if (!run || !selected) {
+    if (run && missingEvidence) {
+      return `<div class="insp-tabs" role="tablist" aria-label="Span 详情视图"></div><div class="inspector-body"><div class="callout callout-warn" data-testid="inspector-missing"><p class="callout-title">${icon('alert', 14)}证据步骤缺失</p><p class="callout-desc">未找到证据步骤 <code class="mono">${esc(missingEvidence.spanId || '（未提供）')}</code>，未自动选中或标记其他步骤。请在时间轴中手动查看原轨迹。</p></div></div>`;
+    }
+    if (run && rawView) {
+      return `<div class="insp-tabs" role="tablist" aria-label="Span 详情视图"></div><div class="inspector-body"><p class="insp-note" data-testid="inspector-raw">原轨迹视图：未自动定位证据步骤，请在时间轴中自行选择要查看的步骤。</p></div>`;
+    }
     return `<div class="insp-tabs" role="tablist" aria-label="Span 详情视图"></div><div class="inspector-body"><p class="insp-note">请选择一个 Span 查看详情。</p></div>`;
   }
   const tab = state.inspectorTab || 'summary';
@@ -332,46 +413,111 @@ export function renderTracesInspector({ project, state = {} } = {}) {
   let body = '';
   if (tab === 'compare') body = renderCompareTab(run, selected, currency);
   else if (tab === 'protocol') body = renderProtocolTab(run, selected);
-  else body = renderSummaryTab(run, selected);
+  else body = renderSummaryTab(run, selected, evidenceMeta?.get(selected.node.id) || []);
   return `<div class="insp-tabs" role="tablist" aria-label="Span 详情视图">${tabs}</div>
     <div class="inspector-body" role="tabpanel">${body}</div>`;
 }
 
+function renderTraceDiagBar({ run, diagGroups, nonHitDiagnostics, selectedId }) {
+  const groupsHtml = diagGroups
+    .map((group) => {
+      const { diag, items, hasMissing } = group;
+      const cls = diag.severity === 'danger' ? 'badge-danger' : diag.severity === 'warn' ? 'badge-warn' : 'badge-info';
+      const ruleName = RULE_SHORT[diag.ruleId] || diag.ruleId;
+      const badge = `<span class="badge ${cls} badge-xs">${esc(ruleName)}</span>`;
+      const rawBtn = hasMissing || items.length === 0
+        ? `<button type="button" class="btn btn-sm btn-ghost raw-trace-btn" data-action="view-raw-trace" data-run="${escAttr(run.id)}">${icon('eye', 13)}查看原轨迹</button>`
+        : '';
+      if (items.length > 1 || hasMissing) {
+        const navItems = items.length > 0
+          ? items.map((item) => {
+              if (!item.exists) {
+                return `<span class="evidence-missing" data-missing-span="${escAttr(item.spanId)}">${esc(item.buttonLabel || '证据')} · 缺失</span>`;
+              }
+              const active = item.nodeId === selectedId;
+              return `<button type="button" class="evidence-btn${active ? ' is-current' : ''}" data-action="select-span" data-span-id="${escAttr(item.nodeId)}" aria-pressed="${active}" title="${escAttr(diag.title)} · ${escAttr(item.label || item.buttonLabel || '证据')}">${esc(item.buttonLabel || item.label || '证据')}</button>`;
+            }).join('')
+          : '<span class="evidence-missing">证据步骤缺失</span>';
+        return `<div class="diag-group" data-rule="${escAttr(diag.ruleId)}" role="group" aria-label="${escAttr(`${ruleName}：${diag.title}`)}">${badge}<span class="diag-group-title">${esc(diag.title)}</span><span class="evidence-nav" role="group" aria-label="证据步骤">${navItems}</span>${rawBtn}</div>`;
+      }
+      const item = items[0];
+      const active = item && item.exists && item.nodeId === selectedId;
+      return `<button type="button" class="diag-chip${active ? ' is-current' : ''}" data-action="select-span" data-span-id="${escAttr(item ? item.nodeId || item.spanId : '')}" aria-pressed="${active}">${badge}<span>${esc(diag.title)}</span></button>`;
+    })
+    .join('');
+  const nonHitNote = nonHitDiagnostics.length > 0
+    ? `<p class="trace-nonhit-note" data-testid="non-hit-note">${icon('info', 13)}<span>证据不足、未计入待处理 ${nonHitDiagnostics.length} 条：${esc(nonHitDiagnostics.map((diag) => diag.title).join('；'))}</span></p>`
+    : '';
+  if (diagGroups.length === 0) {
+    const base = `<div class="trace-diag-bar ${nonHitDiagnostics.length > 0 ? 'is-muted' : 'is-ok'}">${icon(nonHitDiagnostics.length > 0 ? 'info' : 'shield', 14)}<span>本次运行未命中待处理诊断规则${nonHitDiagnostics.length > 0 ? '' : '，耗时与 Token 处于正常基线区间'}。</span></div>`;
+    return `${base}${nonHitNote}`;
+  }
+  const rawBtn = diagGroups.some((group) => group.hasMissing)
+    ? `<button type="button" class="btn btn-sm btn-ghost raw-trace-btn" data-action="view-raw-trace" data-run="${escAttr(run.id)}">${icon('eye', 13)}查看原轨迹</button>`
+    : '';
+  return `<div class="trace-diag-bar is-pending" role="region" aria-label="命中诊断与证据步骤">${groupsHtml}${rawBtn}</div>${nonHitNote}`;
+}
+
+function renderMobileFocusCard(model) {
+  const { selected, evidenceMeta, missingEvidence } = model;
+  if (!selected) {
+    const text = missingEvidence
+      ? `未找到证据步骤 ${missingEvidence.spanId || '（未提供）'}，不会自动标记其他步骤；请在下方时间轴中查看原轨迹。`
+      : '尚未选中步骤，请在下方时间轴中点选要查看的步骤。';
+    return `<div class="mobile-focus-card is-empty" data-testid="mobile-focus-card">
+      <div class="mobile-focus-top"><span class="mobile-focus-label">当前选中步骤</span><span class="badge badge-warn badge-xs">未定位</span></div>
+      <p class="mobile-focus-summary">${esc(text)}</p>
+    </div>`;
+  }
+  const { node } = selected;
+  let title = node.name;
+  let statusBadge = '';
+  let summary = '';
+  let metaLine = '';
+  if (node.isGap) {
+    statusBadge = `<span class="badge badge-warn badge-xs">${icon('alert', 10)}断链缺口</span>`;
+    summary = node.reason;
+  } else {
+    const span = node.span || {};
+    if (span.status === 'error') {
+      statusBadge = `<span class="badge badge-danger badge-xs">${icon('alert', 10)}${esc(span.errorCategory || span.errorCode || '错误')}</span>`;
+    } else if (span.status === 'warn') {
+      statusBadge = `<span class="badge badge-warn badge-xs">预警</span>`;
+    } else {
+      statusBadge = `<span class="badge badge-ok badge-xs">正常</span>`;
+    }
+    summary = span.summary || '该步骤未提供人话摘要。';
+    const kindLabel = KIND_META[span.kind]?.label || span.kind || '';
+    metaLine = `单步耗时 ${fmtMs(span.durationMs)}${kindLabel ? ` · ${kindLabel}` : ''}${span.errorCategory ? ` · 错误 ${span.errorCategory}` : ''}`;
+  }
+  const ordinal = (evidenceMeta?.get(node.id) || []).find((meta) => meta.label);
+  return `<div class="mobile-focus-card" data-testid="mobile-focus-card">
+    <div class="mobile-focus-top">
+      <span class="mobile-focus-label">当前选中步骤</span>
+      ${ordinal ? `<span class="badge badge-evidence badge-xs">${icon('shield', 10)}${esc(ordinal.label)}</span>` : ''}
+      ${statusBadge}
+    </div>
+    <p class="mobile-focus-title">${esc(title)}</p>
+    <p class="mobile-focus-summary">${esc(summary)}</p>
+    ${metaLine ? `<p class="mobile-focus-meta mono">${esc(metaLine)}</p>` : ''}
+  </div>`;
+}
+
 export function renderTraces({ project, state = {}, projects = [] } = {}) {
   const model = getTraceModel({ project, state });
-  const { run, flat, diagnostics, selected, evidenceIds } = model;
+  const { run, flat, selected, evidenceIds, evidenceMeta, diagGroups, nonHitDiagnostics, missingEvidence, rawView } = model;
   if (!run) {
     return `<div class="page" data-page="traces"><div class="panel empty-state"><span class="empty-icon">${icon('eye', 22)}</span><h2 class="empty-title">暂无运行记录</h2><p class="empty-desc">前往总览加载合成样例或接入采集器后再查看轨迹。</p><div class="empty-actions"><button class="btn btn-primary" type="button" data-action="nav" data-view="overview">返回总览</button></div></div></div>`;
   }
-  const totalMs = Math.max(run.durationMs || 1, ...flat.map((entry) => (entry.node.startMs || 0) + (entry.node.durationMs || 0)));
-  const selectedId = selected ? selected.node.id : null;
-  const highlightId = state.highlightSpanId || null;
-  const rows = flat
-    .map((entry) => renderSpanRow(entry, { selectedId, highlightId, evidenceIds, totalMs }))
-    .join('');
-  const diagBanner =
-    diagnostics.length > 0
-      ? `<div class="trace-diag-bar">${diagnostics
-          .map((diag) => {
-            const spanId = diag.hit === false ? diag.spanIds[0] : diag.spanIds[0];
-            const cls = diag.severity === 'danger' ? 'badge-danger' : diag.severity === 'warn' ? 'badge-warn' : 'badge-info';
-            return `<button type="button" class="diag-chip" data-action="select-span" data-span-id="${escAttr(spanId)}"><span class="badge ${cls} badge-xs">${esc(RULE_SHORT[diag.ruleId] || diag.ruleId)}</span><span>${esc(diag.title)}</span></button>`;
-          })
-          .join('')}</div>`
-      : `<div class="trace-diag-bar is-ok">${icon('shield', 14)}<span>本次运行未命中任何确定性诊断规则，耗时与 Token 处于正常基线区间。</span></div>`;
-
   const runOptions = (project.runs || [])
     .map((item) => `<option value="${escAttr(item.id)}"${item.id === run.id ? ' selected' : ''}>${esc(item.title)}</option>`)
     .join('');
   const currency = state.currency || 'CNY';
   const cost = run.cost?.amount ?? null;
-  const treeSummary = `根步骤 ${model.tree.roots.length} · 并行泳道 ${model.tree.lanes.filter((l) => l.parallel).length} · 断链缺口 ${model.tree.missingParents.length} · 循环引用 ${model.tree.cycles.length}`;
-
-  return `<div class="page" data-page="traces">
-    <header class="page-head trace-head">
+  const traceHeader = `<header class="page-head trace-head">
       <div class="page-head-text">
         <div class="crumb-row">
-          <button class="btn btn-sm btn-ghost" type="button" data-action="nav" data-view="overview">${icon('chevron-right', 13, 'flip-x')}返回总览</button>
+          <button class="btn btn-sm btn-ghost back-btn" type="button" data-action="nav" data-view="overview">${icon('chevron-right', 13, 'flip-x')}返回总览</button>
           <span class="crumb-sep" aria-hidden="true">/</span>
           <span class="crumb-current">轨迹调试</span>
         </div>
@@ -392,9 +538,41 @@ export function renderTraces({ project, state = {}, projects = [] } = {}) {
         </div>
         <button class="btn btn-primary" type="button" data-action="to-eval-run" data-run="${escAttr(run.id)}">${icon('flag', 14)}转为回归测试</button>
       </div>
-    </header>
+    </header>`;
 
+  if (flat.length === 0) {
+    return `<div class="page" data-page="traces">
+    ${traceHeader}
+    <div class="panel empty-state" data-empty="trace-empty">
+      <span class="empty-icon">${icon('layers', 22)}</span>
+      <h2 class="empty-title">本次运行没有任何步骤</h2>
+      <p class="empty-desc">运行「${esc(run.title)}」没有上报可展示的 Span，可能仍在采集或该批次为空。切换其他运行或返回总览查看诊断。</p>
+      <div class="empty-actions"><button class="btn btn-primary" type="button" data-action="nav" data-view="overview">返回总览</button></div>
+    </div>
+  </div>`;
+  }
+
+  const totalMs = Math.max(run.durationMs || 1, ...flat.map((entry) => (entry.node.startMs || 0) + (entry.node.durationMs || 0)));
+  const selectedId = selected ? selected.node.id : null;
+  // 只有当前选中项可以标为「已定位」，切换后旧行不再残留。
+  const highlightId = state.highlightSpanId && state.highlightSpanId === selectedId ? state.highlightSpanId : null;
+  const rows = flat
+    .map((entry) => renderSpanRow(entry, { selectedId, highlightId, evidenceIds, evidenceMeta, totalMs }))
+    .join('');
+  const diagBanner = renderTraceDiagBar({ run, diagGroups, nonHitDiagnostics, selectedId });
+  const alerts = missingEvidence
+    ? `<div class="trace-alert is-warn" role="alert" data-testid="missing-evidence-alert">${icon('alert', 15)}<div><strong>未找到证据步骤 ${esc(missingEvidence.spanId || '（未提供）')}</strong><p>该步骤不在本次运行的上报结果中。已打开原轨迹，且不会自动选中或标记其他步骤；请在下方时间轴中手动查看。</p><button class="btn btn-sm raw-trace-btn" type="button" data-action="view-raw-trace" data-run="${escAttr(run.id)}">${icon('eye', 13)}查看原轨迹</button></div></div>`
+    : rawView
+      ? `<div class="trace-alert is-info" role="status" data-testid="raw-trace-notice">${icon('info', 15)}<div><strong>原轨迹视图</strong><p>已清除定位高亮，未自动选中任何步骤；请在下方时间轴中自行选择。</p></div></div>`
+      : '';
+  const treeSummary = `根步骤 ${model.tree.roots.length} · 并行泳道 ${model.tree.lanes.filter((l) => l.parallel).length} · 断链缺口 ${model.tree.missingParents.length} · 循环引用 ${model.tree.cycles.length}`;
+
+  return `<div class="page" data-page="traces">
+    ${traceHeader}
+
+    ${alerts}
     ${diagBanner}
+    ${renderMobileFocusCard(model)}
 
     <div class="trace-layout">
       <section class="panel trace-panel" aria-label="调用树与并行泳道">

@@ -443,6 +443,18 @@ kbd {
 .metric-cell:nth-child(3) .spark-line { stroke: var(--info); }
 .metric-cell:nth-child(3) .spark-fill { fill: var(--info); }
 
+/* 紧凑指标条：弱化次要指标，把首屏让给首要诊断 */
+.metric-strip.is-compact .metric-cell { padding: 10px 14px; gap: 4px; }
+.metric-strip.is-compact .metric-main-row { gap: 16px; }
+.metric-strip.is-compact .metric-main-num { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+.metric-strip.is-compact .metric-value { font-size: 28px; }
+.metric-strip.is-compact .metric-unit { font-size: 14px; }
+.metric-strip.is-compact .metric-value-sm { font-size: 19px; }
+.metric-strip.is-compact .metric-main .spark { width: 124px; height: 38px; flex: 0 1 124px; }
+.metric-strip.is-compact .metric-cell:not(.metric-main) .spark { width: 58px; height: 24px; }
+.metric-strip.is-compact .metric-foot { font-size: 10.8px; gap: 4px; }
+.metric-strip.is-compact .metric-label { font-size: 11px; }
+
 /* ---------- Overview grid ---------- */
 .overview-grid {
   display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(320px, 1fr);
@@ -469,6 +481,47 @@ kbd {
 .diag-card.is-danger::before { background: var(--danger); }
 .diag-card.is-warn::before { background: var(--warn); }
 .diag-card.is-info::before { background: var(--info); }
+
+/* Primary diagnostic hero + compact secondary rows */
+.diag-panel-head { padding: 12px 16px 10px; }
+.diag-card.is-primary {
+  padding: 16px 18px 14px 22px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--danger-soft) 60%, var(--surface)), var(--surface) 86%);
+}
+.diag-card.is-warn.is-primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--warn-soft) 60%, var(--surface)), var(--surface) 86%);
+}
+.diag-card.is-info.is-primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--info-soft) 60%, var(--surface)), var(--surface) 86%);
+}
+.diag-card.is-primary::before { width: 4px; }
+.diag-card.is-primary .diag-title { margin-top: 10px; font-size: 19px; line-height: 1.3; }
+.diag-card.is-primary .diag-summary { margin-top: 6px; font-size: 13px; line-height: 1.6; }
+.diag-run-context {
+  display: flex; align-items: center; gap: 7px 9px; flex-wrap: wrap;
+  margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent); font-size: 12px;
+}
+.diag-run-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--muted); }
+.diag-run-context .diag-run-title { max-width: none; white-space: normal; font-size: 12.5px; font-weight: 660; color: var(--ink); }
+.diag-run-meta { font-size: 10.8px; color: var(--muted); white-space: nowrap; }
+.diag-card.is-primary .diag-foot { margin-top: 12px; align-items: center; }
+.diag-jump-btn { min-height: 38px; padding: 0 15px; font-size: 13px; font-weight: 660; }
+.diag-compact-list { border-top: 1px solid var(--line); }
+.diag-card.is-compact { padding: 12px 16px 12px 20px; background: var(--surface); }
+.diag-card.is-compact:hover { background: var(--surface-hover); }
+.diag-compact-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; }
+.diag-compact-body > :not(.diag-actions) { grid-column: 1; min-width: 0; }
+.diag-compact-body > .diag-actions { grid-column: 2; grid-row: 1 / span 6; align-self: center; justify-content: flex-end; }
+.diag-compact-top { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+.diag-compact-top .diag-time { margin-left: auto; }
+.diag-compact-top .diag-rule-name { color: var(--body); font-weight: 650; }
+.diag-run-inline { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); font-size: 11.5px; }
+.diag-run-inline strong { color: var(--body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24ch; }
+.diag-card.is-compact .diag-title { margin-top: 4px; font-size: 14px; }
+.diag-card.is-compact .diag-summary { margin-top: 3px; font-size: 12.4px; line-height: 1.55; }
+.diag-card.is-compact .diag-impact { margin-top: 6px; font-size: 11px; }
+.diag-actions { gap: 8px; }
 .diag-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .diag-rule { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
 .diag-rule-name { color: var(--body); font-weight: 600; }
@@ -585,6 +638,49 @@ kbd {
 
 .trace-layout { display: grid; grid-template-columns: minmax(0, 1.58fr) minmax(320px, 400px); gap: 16px; align-items: start; }
 .trace-panel { overflow: hidden; }
+.trace-alert {
+  display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px;
+  border-radius: var(--r-md); border: 1px solid var(--warn-line); background: var(--warn-soft);
+  color: var(--body); font-size: 12px; line-height: 1.55;
+}
+.trace-alert > .ic { margin-top: 2px; color: var(--warn); }
+.trace-alert strong { display: block; margin-bottom: 2px; color: var(--ink); font-weight: 660; }
+.trace-alert.is-info { border-color: var(--info-line); background: var(--info-soft); }
+.trace-alert.is-info > .ic { color: var(--info); }
+.trace-diag-bar.is-pending { align-items: flex-start; }
+.diag-group {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%;
+  padding: 4px 8px 4px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2);
+}
+.diag-group-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+.evidence-nav { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.evidence-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--body); font-size: 11.5px; font-weight: 600; white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.evidence-btn:hover { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.evidence-btn.is-current, .diag-chip.is-current { border-color: var(--accent); background: var(--accent); color: #FFFFFF; }
+[data-theme="dark"] .evidence-btn.is-current, [data-theme="dark"] .diag-chip.is-current { color: #06201C; }
+.evidence-btn.is-current::before { content: "● "; font-size: 8px; }
+.diag-chip.is-current .badge { background: rgba(255, 255, 255, 0.18); border-color: transparent; color: inherit; }
+[data-theme="dark"] .diag-chip.is-current .badge { background: rgba(6, 32, 28, 0.16); color: inherit; }
+.evidence-missing {
+  display: inline-flex; align-items: center; min-height: 30px; padding: 0 8px;
+  border-radius: 8px; border: 1px dashed var(--warn-line); background: var(--warn-soft);
+  color: var(--warn); font-size: 11.5px; font-weight: 600;
+}
+.raw-trace-btn { min-height: 30px; }
+.trace-alert .raw-trace-btn { margin-top: 6px; }
+.trace-nonhit-note {
+  margin: 0; display: flex; align-items: flex-start; gap: 6px; padding: 8px 12px;
+  border: 1px dashed var(--line); border-radius: var(--r-md); background: var(--surface-2);
+  color: var(--muted); font-size: 11.5px; line-height: 1.55;
+}
+.trace-diag-bar.is-muted { color: var(--muted); background: var(--surface-2); }
+.callout-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mobile-focus-card { display: none; }
 .trace-toolbar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
   padding: 10px 14px; border-bottom: 1px solid var(--line);
@@ -936,8 +1032,13 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 99
   .metric-main .spark { width: 124px; height: 44px; flex: 0 1 124px; }
   .metric-cell:not(.metric-main) .spark { width: 58px; height: 26px; }
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
-  .trace-layout { grid-template-columns: minmax(0, 1fr); }
-  .inspector-panel { position: static; }
+  .trace-layout { grid-template-columns: minmax(0, 1fr) minmax(260px, 300px); gap: 12px; }
+  .inspector-panel { position: sticky; top: calc(var(--topbar-h) + 12px); }
+  .trace-row { grid-template-columns: minmax(0, 1fr) 58px; }
+  .wf-track { display: none; }
+  .trace-toolbar { padding: 8px 12px; }
+  .legend { gap: 8px; font-size: 11px; }
+  .inspector-body { padding: 12px; }
 }
 
 @media (max-width: 960px) {
@@ -956,10 +1057,46 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 99
   .metric-main-num { flex-direction: row; align-items: center; gap: 8px; }
   .metric-main .spark { width: 160px; height: 46px; flex: none; }
   .metric-cell:nth-child(2) { border-left: 0; }
+
+  /* 触屏平板与手机：44px 热区 + 8px 间距 */
+  .btn, .btn-sm, .btn-lg, .icon-btn, .chip-btn, .select, .select-sm, .input,
+  .seg button, .insp-tab, .diag-chip, .evidence-btn, .raw-trace-btn, .trace-row, .run-row, .tab {
+    min-height: 44px;
+  }
+  .icon-btn, .chip-btn { min-width: 44px; }
+  .top-actions, .head-actions, .diag-actions, .trace-head-actions, .modal-actions,
+  .eval-actions, .card-actions, .evidence-nav, .insp-tabs, .seg, .filter-row, .run-filters,
+  .diag-compact-top { gap: 8px; }
+  .seg { padding: 0; background: transparent; border: 0; }
+  .seg button { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+  .seg button.is-active { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+  .runs-list { padding: 8px; gap: 8px; }
+  .run-row { border: 1px solid var(--line); border-radius: var(--r-md); }
+  .trace-list { gap: 8px; }
+  .trace-row { border-color: var(--line); }
+  .trace-row.is-selected { border-color: var(--accent-line); }
+  .diag-card.is-compact .diag-actions { gap: 8px; }
+.diag-card.is-compact .diag-jump-btn { border-color: var(--accent-line); color: var(--accent); background: var(--surface); }
+.diag-card.is-compact .diag-jump-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+  .diag-group { gap: 8px; }
+}
+
+@media (max-width: 960px) and (min-width: 721px) {
+  .metric-strip.is-compact { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .metric-strip.is-compact .metric-main { grid-column: auto; border-bottom: 0; border-left: 0; padding: 10px 14px; gap: 4px; }
+  .metric-strip.is-compact .metric-main-row { gap: 10px; }
+  .metric-strip.is-compact .metric-main-num { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .metric-strip.is-compact .metric-value { font-size: 24px; }
+  .metric-strip.is-compact .metric-main .spark { width: 84px; height: 32px; flex: 0 1 84px; }
+  .metric-strip.is-compact .metric-cell:not(.metric-main) .spark { width: 46px; height: 20px; }
+  .metric-strip.is-compact .metric-foot { font-size: 10px; }
+  .trace-head { align-items: center; }
+  .trace-head .page-title { font-size: 20px; }
+  .trace-select-wrap { width: 210px; flex: 0 1 210px; }
 }
 
 @media (max-width: 720px) {
-  /* 移动端仅保留单行轻量顶栏 sticky；宿主心跳与次级控件作为静态子栏紧凑折排，不截断 Python OTLP */
+  /* 移动端仅保留单行轻量顶栏 sticky；宿主心跳与次级控件压缩为紧凑静态子栏 */
   .top-chrome { display: contents; }
   .topbar {
     position: sticky; top: 0; z-index: 40;
@@ -974,35 +1111,46 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 99
   .badge-mode { font-size: 9.5px; height: 21px; padding: 0 6px; flex: none; }
   .badge-mode .mode-extra { display: none; }
   .top-subbar {
-    display: flex; flex-direction: column; align-items: stretch; gap: 6px;
-    padding: 7px 12px 8px; background: var(--surface-2); border-bottom: 1px solid var(--line);
+    display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+    padding: 4px 12px 6px; background: var(--surface-2); border-bottom: 1px solid var(--line);
   }
   .top-subbar .lock-chip { display: none; }
   .host-strip {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 4px 5px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 3px 4px;
     max-width: 100%; overflow: visible;
   }
-  .host-demo-flag { font-size: 9.5px; padding: 1px 6px; flex: none; }
-  .host-chip { height: 22px; padding: 0 6px; font-size: 10.5px; flex: none; }
+  .host-demo-flag { font-size: 9px; padding: 1px 5px; flex: none; }
+  .host-chip { height: 20px; padding: 0 5px; font-size: 10px; gap: 3px; flex: none; }
+  .pulse-dot { width: 5px; height: 5px; }
   .top-actions {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px; width: 100%; margin-left: 0;
+    gap: 8px; width: 100%; margin-left: 0;
   }
-  .top-actions .chip-btn { justify-content: center; padding: 0 4px; font-size: 11px; }
+  .top-actions .chip-btn { justify-content: center; padding: 0 4px; font-size: 11px; min-height: 44px; }
 
-  .main { padding: 10px 12px 42px; }
-  .page { gap: 10px; }
-  .page-head { gap: 8px 12px; }
-  .page-title { font-size: 19px; }
-  .page-title-sub { font-size: 14px; }
-  .page-desc { margin-top: 3px; font-size: 12px; line-height: 1.45; }
-  .head-actions { width: 100%; gap: 6px; }
-  .trace-head-actions { flex-wrap: wrap; }
-  .trace-select-wrap { flex: 1 1 100%; width: 100%; max-width: none; }
-  #traceRunSelect { max-width: none; }
-  .trace-head-actions .btn { flex: 1 1 100%; }
+  .main { padding: 8px 12px 42px; }
+  .page { gap: 6px; }
+  .page-head { gap: 6px 10px; align-items: center; }
+  .overview-head .page-desc { display: none; }
+  .page-title { font-size: 18px; line-height: 1.25; }
+  .page-title-sub { font-size: 13px; }
+  .page-title-sep { margin: 0 5px; }
+  .page-desc { margin-top: 2px; font-size: 12px; line-height: 1.45; }
+  .head-actions { width: 100%; gap: 8px; }
+  .overview-head .head-actions .seg { flex: 1 1 auto; }
+  .overview-head .head-actions .seg button { flex: 1 1 0; }
+  .head-actions .btn { min-height: 44px; }
+  .trace-head { align-items: flex-start; gap: 6px 10px; }
+  .trace-head .page-title { font-size: 18px; }
+  .crumb-row { margin-bottom: 2px; gap: 4px; }
+  .back-btn { min-height: 44px; padding: 0 8px; }
+  .trace-head .meta-row { display: none; }
+  .trace-head-actions { flex-wrap: nowrap; gap: 8px; width: 100%; }
+  .trace-select-wrap { flex: 1 1 0; width: auto; max-width: none; min-width: 0; }
+  #traceRunSelect { max-width: none; min-width: 0; }
+  .trace-head-actions .btn { flex: 0 0 auto; min-height: 44px; padding: 0 12px; }
 
-  /* 压缩移动端指标卡为紧凑 2 列 Bento，把 390×844 首屏释放给「诊断收件箱」 */
+  /* 紧凑指标条：移动端 3 列一行，释放首屏给首要诊断与「直达现场」 */
   .metric-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .metric-cell { padding: 9px 11px; gap: 4px; }
   .metric-main { grid-column: 1 / -1; padding: 10px 12px; gap: 5px; border-left: 0; border-bottom: 1px solid var(--line); }
@@ -1019,14 +1167,52 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 99
   .metric-foot { font-size: 10.8px; gap: 4px; }
   .eval-summary .metric-value-sm { font-size: 15px; white-space: normal; }
 
+  .metric-strip.is-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .metric-strip.is-compact .metric-main {
+    grid-column: auto; border-bottom: 0; border-left: 0; padding: 8px 10px; gap: 2px;
+    background: transparent;
+  }
+  .metric-strip.is-compact .metric-cell { padding: 8px 10px; gap: 2px; border-left: 1px solid var(--line); }
+  .metric-strip.is-compact .metric-cell:first-child { border-left: 0; }
+  .metric-strip.is-compact .metric-cell:nth-child(2),
+  .metric-strip.is-compact .metric-cell:nth-child(3) { border-left: 1px solid var(--line); }
+  .metric-strip.is-compact .metric-label { display: block; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .metric-strip.is-compact .metric-window,
+  .metric-strip.is-compact .metric-cur,
+  .metric-strip.is-compact .spark,
+  .metric-strip.is-compact .metric-foot { display: none; }
+  .metric-strip.is-compact .metric-main-row,
+  .metric-strip.is-compact .metric-row { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .metric-strip.is-compact .metric-main-num { flex-direction: row; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .metric-strip.is-compact .metric-value { font-size: 19px; line-height: 1.15; }
+  .metric-strip.is-compact .metric-unit { font-size: 11px; }
+  .metric-strip.is-compact .metric-value-sm { font-size: 15px; line-height: 1.2; }
+  .metric-strip.is-compact .metric-main .badge { height: 17px; padding: 0 5px; font-size: 9px; border-radius: 5px; gap: 2px; }
+
   .eval-compare { grid-template-columns: minmax(0, 1fr); }
   .dry-run-grid { grid-template-columns: minmax(0, 1fr); }
   .gov-two { grid-template-columns: minmax(0, 1fr); }
   .collector-stats { grid-template-columns: minmax(0, 1fr); }
-  .trace-row { grid-template-columns: minmax(0, 1fr) 56px; }
-  .wf-track { display: none; }
+
+  /* 总览诊断：首要卡 + 紧凑次要行 */
+  .diag-panel-head { padding: 10px 12px 8px; }
+  .diag-panel-head .panel-sub, .diag-panel-head .panel-meta { display: none; }
+  .diag-card.is-primary { padding: 12px 12px 11px 16px; }
+  .diag-card.is-primary .diag-title { margin-top: 7px; font-size: 17px; }
+  .diag-card.is-primary .diag-summary { margin-top: 4px; font-size: 12.5px; line-height: 1.5; }
+  .diag-run-context { margin-top: 8px; padding: 6px 8px; gap: 4px 8px; }
+  .diag-card.is-primary .diag-evidence { margin-top: 7px; gap: 4px; }
+  .diag-card.is-primary .diag-foot { margin-top: 9px; gap: 8px; align-items: stretch; }
+  .diag-card.is-primary .diag-actions { width: 100%; margin-left: 0; gap: 8px; }
+  .diag-card.is-primary .diag-actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .diag-card.is-primary .diag-jump-btn { flex: 1.35 1 auto; min-height: 44px; padding: 0 12px; }
+  .diag-card.is-compact { padding: 10px 12px 10px 16px; }
+  .diag-compact-body { display: block; }
+  .diag-compact-body > .diag-actions { margin-top: 8px; justify-content: flex-start; gap: 8px; width: 100%; }
+  .diag-card.is-compact .diag-actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .diag-card.is-compact .diag-run-inline strong { max-width: 18ch; }
   .diag-card { padding: 12px 12px 11px 15px; }
-  .diag-actions { width: 100%; margin-left: 0; }
+  .diag-actions { width: 100%; margin-left: 0; gap: 8px; }
   .diag-actions .btn { flex: 1 1 auto; }
   .run-row { flex-wrap: wrap; }
   .run-side { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1034,6 +1220,36 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 99
   .assert-row .assert-link, .assert-row .assert-nolink { grid-column: 1 / -1; justify-self: start; }
   .modal { padding: 16px; }
   .card-actions .btn, .eval-actions .btn { min-height: 44px; }
+
+  /* 轨迹页移动端：压缩头部、隐藏次要工具栏、突出当前失败步骤与错误摘要 */
+  .trace-toolbar { display: none; }
+  .trace-summary { display: none; }
+  .trace-layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .inspector-panel { position: static; }
+  .trace-diag-bar { padding: 7px 9px; gap: 6px; font-size: 11.5px; }
+  .diag-group { padding: 4px 6px; gap: 8px; width: 100%; }
+  .evidence-nav { gap: 8px; }
+  .evidence-btn, .evidence-missing { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 12px; }
+  .raw-trace-btn { min-height: 44px; }
+  .diag-chip { min-height: 44px; }
+  .mobile-focus-card {
+    display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
+    border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r-md);
+    background: var(--surface); box-shadow: var(--shadow-sm);
+  }
+  .mobile-focus-card.is-empty { border-left-color: var(--warn); }
+  .mobile-focus-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .mobile-focus-label { font-size: 10.5px; font-weight: 650; color: var(--muted); }
+  .mobile-focus-title { font-size: 13.5px; font-weight: 660; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+  .mobile-focus-summary { font-size: 12px; color: var(--body); line-height: 1.5; overflow-wrap: anywhere; }
+  .mobile-focus-meta { font-size: 10.5px; color: var(--muted); }
+  .trace-row { grid-template-columns: minmax(0, 1fr) 44px; padding: 5px 7px; gap: 6px; }
+  .trace-tags { gap: 3px; }
+  .trace-kind { width: 22px; height: 22px; }
+  .wf-track { display: none; }
+  .inspector-body { padding: 12px; }
+  .insp-tabs { gap: 8px; padding: 8px; }
+  .insp-tab { min-height: 44px; padding: 0 12px; }
 
   /* 移动端核心触控热区 ≥ 44×44px（含可见态 #clearFiltersBtn） */
   .btn, .btn-sm, .btn-lg, .icon-btn, .select, .select-sm, .input, .tab, .seg button,
@@ -1043,10 +1259,11 @@ progress.meter::-moz-progress-bar { background: var(--accent); border-radius: 99
   .icon-btn, .chip-btn { min-width: 44px; }
   .nav-item { height: 48px; padding: 0 12px; font-size: 14px; }
   .trace-row, .run-row { min-height: 48px; }
+  .seg { gap: 8px; }
   .seg button { min-width: 44px; padding: 0 10px; }
   .tab { padding: 0 12px; }
   .btn-sm { padding: 0 10px; font-size: 12.5px; }
-  .search-box { gap: 6px; }
+  .search-box { gap: 8px; }
   .input.search-input { flex: 1 1 auto; min-width: 0; padding-right: 10px; }
   .search-box .clear-btn {
     position: static; flex: none;
