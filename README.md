@@ -10,6 +10,7 @@
 - **零依赖核心引擎**（`web/src/core/`、`web/src/sources/`，Node 18+ 与浏览器共用纯函数）：白名单事件归一化、未知字段元信息脱敏、4 类确定性诊断规则、调用树/并行泳道/断链缺口、指标与费用统计、评测样本波动统计、`static-demo` 数据源与 `local-http` 预留契约；`web/src/data-legacy.mjs` 作为 `static-demo` 数据源契约的兼容数据集保留；
 - **安全加固的本地预览与构建**（`scripts/`）：仅监听 `127.0.0.1`、严格路径穿越阻断与 CSP 响应头；`dist/` + `manifest.json`（SHA-256）与构建产物安全扫描；页面通过 `<link rel="icon" href="./favicon.svg">` 显式声明 `favicon.svg`，不再产生 `/favicon.ico` 404；
 - **自动化测试与发布门禁**（`tests/`、`docs/workflows/`）：`node:test` 单元测试（核心引擎 / 工作台 UI / 预览服务 / 构建）与无头 Chrome CDP E2E、CI 与 GitHub Pages 发布工作流模板；
+- **M1 本机采集与存储底座（`src/`、`bin/`、`compose.local.yml`）**：零第三方依赖的 OTLP/HTTP Protobuf 编解码、本机 Relay & Enricher（`DEPLOY_MODE=local` 代码级强制仅绑 `127.0.0.1`，入口硬白名单剥离 `user_prompt`/`response`/`user.email`/`user.account_id`/`user.id` 与未知键原值，仅留 `unparsed_meta`）、Claude Code Token/Tool/Conversation 归一化与 `field_sources` 标注、`.guanwei.yaml` 确定性指纹（相对 POSIX 路径排序、去 BOM/CRLF/尾随空白、模板指纹与渲染指纹分离、`git_dirty`）、设备 HMAC `actor_hash`、`guanwei collector preview` Dry-Run、`TraceStore` 抽象（`MemoryTraceStore` + PostgreSQL 16 `PgTraceStore`，100% 参数化 SQL、幂等去重、游标分页、单批 ≤1000 Span/5 MiB 与单 Trace 10,000 截断计数）以及前向/回滚 SQL 迁移；
 - **完整企业自托管架构基线**（[docs/architecture-v1.2.md](docs/architecture-v1.2.md)）：OTLP/HTTP（`:4318`）、默认无正文与未知字段元数据降级、PostgreSQL 时间分区、零数据库凭证受限评测容器 + 独立出口代理；
 - **架构与阶段 0 实测文档**：最新架构方案见 [docs/architecture-v1.5.md](docs/architecture-v1.5.md)，阶段 0 候选宿主 OTel 实测定案矩阵见 [docs/stage0-host-otel-matrix.md](docs/stage0-host-otel-matrix.md)。
 
@@ -29,10 +30,45 @@ npm run preview
 # 自定义端口：node scripts/preview-server.mjs --port 4321
 ```
 
+## M1 本机采集与存储（YOU-5）
+
+零依赖即可使用内存存储跑通 Dry-Run 与 Relay；启用 PostgreSQL 16 需 Docker Compose 与可选 `pg` 驱动（`npm install`，`pg` 为 optionalDependencies）。
+
+```bash
+# 1) 复制项目级本地配置并生成本机设备密钥（chmod 600，永不上传）
+cp .guanwei.example.yaml .guanwei.yaml
+mkdir -p .guanwei && head -c 24 /dev/urandom | base64 > .guanwei/actor.key && chmod 600 .guanwei/actor.key
+
+# 2) Dry-Run：核对版本指纹 / git_dirty / actor_hash / 跳过原因（不输出路径、文件名与正文）
+node bin/guanwei.mjs collector preview --json
+
+# 3) 启动本机 Relay（仅 127.0.0.1:4318，DEPLOY_MODE=local 强制回环绑定）
+node bin/guanwei.mjs collector serve --port 4318 --store memory
+
+# 4) 可选：PostgreSQL 16 本地容器 + 迁移 + PG 存储
+docker compose -f compose.local.yml up -d
+export GUANWEI_PG_URL=postgres://guanwei:guanwei_local_dev@127.0.0.1:5433/guanwei
+npm install                      # 安装可选驱动 pg
+node bin/guanwei.mjs store migrate --up
+node bin/guanwei.mjs collector serve --port 4318 --store pg
+```
+
+将 Claude Code 原生 OTel 指向本机 Relay：
+
+```bash
+CLAUDE_CODE_ENABLE_TELEMETRY=1 CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 \
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \
+OTEL_TRACES_EXPORTER=otlp OTEL_LOGS_EXPORTER=otlp OTEL_METRICS_EXPORTER=otlp \
+OTEL_LOG_USER_PROMPTS=0 OTEL_LOG_TOOL_CONTENT=0 OTEL_LOG_TOOL_DETAILS=0 \
+claude -p '<your prompt>'
+```
+
+安全要点：默认 `metadata-only`（零正文）；Relay 仅接收 `application/x-protobuf`（`/v1/logs` 与 `/v1/metrics` 校验后全部剥离不落盘）；`user_prompt`/`response`/`user.email`/`user.account_id`/`user.id` 及未知键原值 0 落盘，只保留 `unparsed_meta` 六字段元信息；`.guanwei.yaml` 拒绝仓外路径穿越与 symlink 逃逸；架构与阶段 0 实测见 `docs/architecture-v1.5.md`、`docs/stage0-host-otel-matrix.md`。
+
 ## 测试与构建
 
 ```bash
-npm run test:unit     # node:test 单元测试（核心引擎 / 工作台 UI / 预览服务 / 构建）
+npm run test:unit     # node:test 单元测试（核心引擎 / 工作台 UI / 预览服务 / 构建 / M1 Relay、指纹、存储）
 npm run test:e2e      # 本机无头 Chrome 多视口双主题全链路 E2E（Node 22+）
 npm test              # 单测 + E2E
 npm run build         # 生成 dist/ 与 dist/manifest.json（含安全扫描）
@@ -61,6 +97,12 @@ guanwei/
 │   ├── favicon.svg            # 站点图标（SVG）
 │   ├── core/                  # 纯函数核心引擎：schema / redaction / diagnostics / trace-tree / metrics
 │   └── sources/               # DataSource 契约与 static-demo 适配器（预留 local-http）
+├── bin/guanwei.mjs            # M1 本地 CLI：collector preview / collector serve / store migrate
+├── src/                       # M1 后端（零第三方依赖 ESM）
+│   ├── relay/                 # OTLP Protobuf 编解码、入口白名单裁切、Claude Code 适配器、本机 Relay 服务
+│   ├── config/                # .guanwei.yaml 解析与路径安全、确定性指纹、设备 actor_hash、Dry-Run
+│   └── storage/               # TraceStore 契约、MemoryTraceStore、PgTraceStore、迁移执行器与 SQL
+├── compose.local.yml          # PostgreSQL 16 本地容器（仅 127.0.0.1 映射 + healthcheck）
 ├── scripts/
 │   ├── preview-server.mjs     # 仅绑定 127.0.0.1 的加固静态预览服务（严格 CSP / 405 / 路径穿越阻断）
 │   └── build.mjs              # dist + manifest SHA-256 + 产物安全扫描

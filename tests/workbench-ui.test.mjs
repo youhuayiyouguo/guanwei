@@ -354,7 +354,10 @@ test('[AC-004.1] SoloSOP T2 工件落盘且规格指纹、验证命令与设计�
   }
   const design = read('.sop/current/03-design.md');
   const reqIds = Array.from(read('.sop/current/01-req.md').matchAll(/^###\s+(REQ-\d+)/gm)).map((m) => m[1]);
-  assert.deepEqual(reqIds, ['REQ-001', 'REQ-002', 'REQ-003', 'REQ-004']);
+  assert.ok(reqIds.length >= 4, `需求文档应至少包含 4 个 REQ，当前 ${reqIds.length}`);
+  for (const reqId of ['REQ-001', 'REQ-002', 'REQ-003', 'REQ-004']) {
+    assert.ok(reqIds.includes(reqId), `需求文档应包含 ${reqId}`);
+  }
   for (const reqId of reqIds) {
     const linked = new RegExp(`TASK-\\d+[^\\n]*\\[${reqId}\\]`).test(design);
     assert.equal(linked, true, `任务切片应映射 ${reqId}`);

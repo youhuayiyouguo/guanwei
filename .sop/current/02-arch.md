@@ -1,80 +1,148 @@
-# 观微（Guanwei）新版前端融合 main 基线 — 架构与契约设计（S2）
+# 观微（Guanwei）M1 — 架构与契约设计（S2）
 
-- **基线**：`origin/main`（`7c205bc`，T2 满配工程基线）
-- **移植来源**：`origin/feat/workbench-ui-v2`（`b4ec7fa`，老板新版前端）
-- **工作分支**：`feat/merge-workbench-ui-v2`（独立 worktree `.worktrees/merge-workbench-ui-v2`）
-- **关联需求**：`.sop/current/01-req.md`（REQ-001 ~ REQ-004）
+- **需求契约**：`.sop/current/01-req.md`（REQ-001 ~ REQ-007）
+- **架构基线**：`docs/architecture-v1.5.md`（ADR-001/003/004/005/006/007/009/011）、`docs/stage0-host-otel-matrix.md`（含 2026-12-31 只读工具 Span 补测）
+- **分支**：`feat/m1-local-relay-and-ci`（基准 `origin/main` `e2d38ec`；R1 底座 → R2 上层，单分支单 PR）
 
 ## Architecture Decisions
 
-### ADR-001: 以 main 模块化基线为唯一主干承载新版单体前端，并以 data-legacy 兼容层保持 static-demo 契约 [REQ-001]
+### ADR-001: 零依赖模块化分层与运行时依赖策略 [REQ-001] [REQ-002] [REQ-003] [REQ-004]
 
-- **Context**：`b4ec7fa` 直接基于初始原型 `2981077` 开发，与 `main` 谱系分叉；其 `web/src/app.mjs` 为单体交互控制器（约 1340 行），`data.mjs` 提供 `PROJECTS / ASSET_INVENTORY / SDK_SNIPPETS / REDACTION_PRESETS`，而 `main` 的 `sources/static-source.mjs` 与既有单测依赖 `DATASET / PRICING_TABLE / DATASET_VERSION`。
+- **Context**：M1 需在本机以最小部署面运行 Relay、指纹计算、存储与 CLI；前端与既有 `web/src/core` 保持零第三方依赖；PostgreSQL 实际连接需要驱动。
 - **Decision**：
-  1. 以 `main` 为基线，仅移植 `web/src/{app.mjs,data.mjs,index.html,styles.css}` 四个文件，保留 `core/`、`sources/`、`scripts/build.mjs`、加固版 `scripts/preview-server.mjs`、`docs/` 全部资产；
-  2. 旧版 `web/src/ui/*` 与对应 `tests/trace-ui.test.mjs` 随新版单体前端移除，构建清单只包含实际被 `index.html` 与 `app.mjs` 使用的资源；
-  3. 将 `main` 原 `web/src/data.mjs` 冻结为 `web/src/data-legacy.mjs`，新版 `data.mjs` 末尾以 `export { DATASET, PRICING_TABLE, DATASET_VERSION, SDK_GUIDES } from './data-legacy.mjs'` 兼容导出，`static-source.mjs` 与既有核心测试零修改继续通过；
-  4. `app.mjs` 保持唯一依赖 `./data.mjs`，并导出纯函数（`filterRuns / pickDefaultSpan / fmtMs / fmtTokens / escapeHtml / computeEvalDeltas / buildTraceRawMeta / redactPayloadObject`），DOM 引导逻辑收敛至 `initApp()` 并仅在浏览器环境执行，使 Node 单测可直接导入。
-- **Consequences**：`main` 的全部 T2 资产与测试原样保留；构建产物新增 `data-legacy.mjs`（合成脱敏，无敏感内容）；后续 M1 可将 `PROJECTS` 适配到新的 DataSource 实现而不破坏兼容层。
+  1. 后端代码置于 `src/{relay,config,storage}`（原生 ESM，Node 18+），CLI 入口 `bin/guanwei.mjs`；OTLP Protobuf 编解码、`.guanwei.yaml` 子集解析、确定性哈希、HMAC、AES-256-GCM 全部用 Node 内置能力（`node:crypto` 等）实现，**运行时核心零第三方依赖**；
+  2. `pg` 仅声明在 `optionalDependencies`，由 `src/storage/pg-client.mjs` 懒加载；未安装时单测不受影响，启用 PG 时给出 `PG_DRIVER_MISSING`/`PG_URL_MISSING` 结构化错误；
+  3. `TraceStore` 以注入式 `client`（`query(text, params)`）解耦驱动，单测使用假客户端验证 SQL 参数化与事务边界；真实 PG 集成由 `GUANWEI_TEST_PG_URL` 门控，本机无 Docker 时明确不误报通过。
+- **Consequences**：不新增构建链；前端构建 `dist/` 仍只打包 `web/src`；CLI 可在无 `npm install` 环境完成 Dry-Run/内存 Relay。
 
-### ADR-002: 严格 CSP 下的样式分层：静态样式类名 + CSSOM 动态几何 + favicon.svg 显式声明 [REQ-002]
+### ADR-002: 部署形态与本地回环硬隔离（DEPLOY_MODE=local） [REQ-002] [REQ-003]
 
-- **Context**：加固版 `preview-server.mjs` 下发 `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; ...`，不包含 `'unsafe-inline'`；`b4ec7fa` 的 `app.mjs` 在 `innerHTML` 模板中包含 15 处内联 `style="..."` 属性，会被浏览器 CSP 拦截并产生控制台违规；同时 `index.html` 未声明图标，导致浏览器请求 `/favicon.ico` 返回 404。
+- **Context**：ADR-001 要求 `DEPLOY_MODE=local` 代码级强制仅绑 `127.0.0.1`，禁止作为企业共享服务暴露。
 - **Decision**：
-  1. 静态内联样式全部下沉为 `styles.css` 末尾的 CSP 兼容样式钩子类（`.s-val-protocol`、`.kv-grid-spaced`、`.info-card-note`、`.insp-sandbox-btn`、`.protocol-inline`、`.m-main-sm`、`.eval-case-title`、`.eval-case-delta`、`.eval-insp-head`、`.mono-sm`、`.kv-v-sm`、`.code-sm`），样式声明与原内联值逐项等价；
-  2. 动态几何量（执行树缩进、瀑布流条形 `left/width`、评测进度条宽度）在模板中改为 `data-indent` / `data-wf-left` / `data-wf-width` / `data-eval-width`，挂载后由 `applyDynamicGeometry(root)` 经 CSSOM `style.setProperty('--indent' | '--wf-left' | '--wf-width' | '--eval-width', ...)` 写入，样式表通过 `var(--...)` 消费；CSSOM 写入不受 `style-src` 拦截；
-  3. `index.html` 头部新增 `<link rel="icon" href="./favicon.svg" type="image/svg+xml" />`，复用主干 `web/src/favicon.svg`，不再发起 `/favicon.ico` 请求；
-  4. 不修改 CSP 响应头、不放宽 `preview-server.mjs` 安全策略、不引入 `'unsafe-inline'`。
-- **Consequences**：新版视觉与交互不变，严格 CSP 下 0 违规；`app.mjs` / `index.html` 不含任何内联 `style` 属性与内联事件，由单测静态扫描与 E2E `securitypolicyviolation` 监听双重守护。
+  1. `src/relay/server.mjs#assertLocalBindHost` 为唯一绑定守卫：仅接受字面量 `127.0.0.1`，`0.0.0.0`/`::`/`localhost`/主机名/空值一律抛 `LOCAL_BIND_HOST_FORBIDDEN`；若 `DEPLOY_MODE` 非 `local` 抛 `DEPLOY_MODE_UNSUPPORTED`；`createRelayServer` 与 CLI `collector serve` 均先过该守卫（CLI 违规退出码 2）；
+  2. `compose.local.yml` 使用 `postgres:16-alpine`，端口映射固定 `127.0.0.1:${GUANWEI_PG_PORT:-5433}:5432`（不出现 `0.0.0.0` 或无 host 绑定映射），含 `pg_isready` healthcheck、命名卷 `guanwei_pgdata`、`no-new-privileges`；
+  3. 迁移脚本不挂载到 docker-entrypoint-initdb.d，统一由 `guanwei store migrate --up/--down` 在事务内执行。
+- **Consequences**：Relay 与 PG 端口只在本机可达；E2E/单测通过 `address.address === '127.0.0.1'` 与静态扫描双向守护。
 
-### ADR-003: 测试分层：纯函数单测 + 静态契约扫描 + 零依赖 CDP 多视口 E2E [REQ-003]
+### ADR-003: OTLP/HTTP Protobuf 零依赖编解码与入口硬白名单裁切 [REQ-003]
 
-- **Context**：新版前端为单体控制器，需在不引入测试框架与 DOM 模拟库的前提下建立可追溯的真实测试。
+- **Context**：Claude Code 2.1.352 原生输出 `application/x-protobuf` 的 `/v1/traces`、`/v1/logs`、`/v1/metrics`；补测发现 `claude_code.interaction` Span 属性中也含 `user_prompt` 与 `user.id`，日志含 `user_prompt`/`response`/`prompt`/`prompt_text`/`user.id`，必须在入口剥离。
 - **Decision**：
-  1. `tests/workbench-ui.test.mjs` 直接导入 `app.mjs` 纯函数与 `data.mjs` 数据集，断言筛选、默认证据步骤、格式化与转义、评测差值、元数据投影、Dry-Run 脱敏零泄漏、CSP 静态契约、数据集合规、SoloSOP 工件与交付契约；
-  2. `tests/build.test.mjs` 更新资源清单断言（含 `favicon.svg`、禁止 `ui/` 残留、构建版本 `0.3.0`）；`tests/preview-server.test.mjs` 新增针对真实 `web/src` 的加固验证（严格 CSP、`POST 405`、穿越 `403`、`/favicon.svg 200`）；
-  3. `tests/browser/cdp.mjs` 的 `goto/reload` 就绪条件改为新版工作台壳层，并新增 `Network.responseReceived` 响应状态采集；`tests/browser/e2e.mjs` 重写为覆盖三视图、主题、项目切换、筛选、抽屉键盘导航、执行树/瀑布流回放、检视器、评测运行、脱敏沙盒、Live Tail 及 375/390/768/1440 视口的端到端断言，启动时注入 `securitypolicyviolation` 监听并断言 0 违规、0 404。
-- **Consequences**：每个 AC 在测试文件中有 `[AC-xxx.y]` 标签与真实断言，可被 `solo-sop trace` 与 `diff-audit` 校验。
+  1. `src/relay/otlp-proto.mjs` 以最小 protobuf wire 编解码实现 ExportTraceServiceRequest / ExportLogsServiceRequest / ExportMetricsServiceRequest 与对应 Response（PartialSuccess）；未知 wire type/截断/非法字段抛 `INVALID_PROTOBUF`；`AnyValue` 仅标量（string/bool/int/double）与标量字符串数组读取值，`kvlist`/`bytes` 仅保留类型与字节长度不展开；
+  2. `src/relay/allowlist.mjs` 在入口执行白名单裁切：`ALLOWED_SPAN_ATTRIBUTE_KEYS` / `ALLOWED_RESOURCE_ATTRIBUTE_KEYS` 之外一律剥离；`SENSITIVE_CONTENT_KEYS`（`user_prompt`、`response`、`prompt`、`prompt_text`、`gen_ai.prompt`、`gen_ai.completion` 等）记 `SENSITIVE_KEY_STRIPPED`，`IDENTITY_KEYS`（`user.email`、`user.account_id`、`user.id` 等）记 `IDENTITY_KEY_STRIPPED`，未知键记 `UNKNOWN_FIELD_DROPPED`，超量记 `TRUNCATED`；只写 `unparsed_meta.entries` 六字段（与 `web/src/core/redaction.mjs#UNPARSED_META_FIELDS` 一致），原值 0 落盘；
+  3. `Status.message` 与 Span events 属性不展开（仅事件名与属性计数，记 `EVENT_ATTRIBUTES_DROPPED`）；
+  4. `/v1/logs`、`/v1/metrics` 仅校验协议合法后整体丢弃，不写入任何存储，返回 200 Protobuf；非 POST 405、未知路径 404、非 `application/x-protobuf` 415、非法 Protobuf 400、请求体 >5 MiB 或单批 >1000 Span 413。
+- **Consequences**：原值在任何下游（store/日志/报告）0 出现；新增宿主键只需扩充白名单/剥离清单并补单测。
 
-### ADR-004: SoloSOP T2 门禁与分支隔离交付 [REQ-004]
+### ADR-004: Claude Code 适配器归一化与 `field_sources` 来源标注 [REQ-003]
 
-- **Context**：本轮为 T2 迭代，需保留可追溯的需求、架构、设计、验证与审计证据。
-- **Decision**：在独立 worktree 分支开发，按 TASK 切分提交并在提交信息中携带 `TASK-xxx` / `REQ-xxx`；`.sop/current/` 落盘 `profile.json`、`01-req.md`、`02-arch.md`、`03-design.md`、`05-verify-report.json`；`03-design.md` 的 `Files:` 列表作为 Scope Guard 白名单覆盖全部变更文件；L4 独立 UAT 签核留待测试质检盲审后写入 `05-uat-signoff.md`。
-- **Consequences**：分支提交历史与 PR 描述可逐条回溯到 AC；不污染 `main` 与 `feat/workbench-ui-v2` 原分支。
+- **Context**：Claude Code 判为「部分达标 + Relay 补全」，需逐字段标注来源与置信度。
+- **Decision**：
+  1. `src/relay/claude-adapter.mjs` 映射：`claude_code.interaction`→`subagent`，`claude_code.llm_request`→`llm`，`claude_code.tool`/`tool.execution`/`tool.blocked_on_user`→`tool`（`field_sources.kind = relay_enriched`）；未知名称按 `gen_ai.request.model`/`tool_name` 启发式判定并标 `heuristic_inferred`，无法判定归 `unparsed_meta`；
+  2. 五类 Token 优先取 `gen_ai.usage.{input_tokens,output_tokens,cache_read.input_tokens,cache_write.input_tokens,reasoning.output_tokens}`，回退短名 `input_tokens`/`output_tokens`/`cache_read_tokens`/`cache_creation_tokens`/`reasoning_tokens`；缺失显式为 `null` 且 `field_sources.tokens.* = missing`；
+  3. `session_id` 优先 `gen_ai.conversation.id`、回退 `session.id`；`started_at` 由 `start_time_unix_nano` 转 ISO，`duration_ms` 由同 Span `end-start` 纳秒差计算，缺失时回退 `duration_ms` 属性（`relay_enriched`）；
+  4. `status`：OTLP `STATUS_CODE`（native_otel），UNSET 时由 `success:false` 归 error（relay_enriched）；`error_category`、`tool_name`、`payload_bytes`（`tool_result_size_bytes`/`tool_input_size_bytes`）逐字段标来源；
+  5. `applyEnrichment` 注入 `project_id`、`collector_id`、`actor_hash`、`fingerprints`、`ingested_at` 与 `idempotency_key = sha256(project|trace|span)[0..32]`。
+- **Consequences**：M1 宿主接入单适配器即可闭环；后续 Codex 等适配器复用同一 `unparsed_meta`/`field_sources`/`TraceStore` 契约。
+
+### ADR-005: TraceStore 抽象、PostgreSQL 参数化落盘与批量/截断限制 [REQ-002]
+
+- **Context**：ADR-005 要求业务仅经 `TraceStore` 读写、单批 ≤1000 Span/5 MiB、单 Trace 10,000 上限、幂等去重与游标分页。
+- **Decision**：
+  1. `src/storage/trace-store.mjs` 定义常量、`TraceStoreError`（`INVALID_BATCH`/`BATCH_TOO_LARGE`/`INVALID_CURSOR`/`INVALID_PROJECT_ID`/`TRACE_NOT_FOUND`/`INVALID_ARGUMENT`）、`validateBatch`、`encodeCursor/decodeCursor`（base64url JSON `{v:1,s,i}`）、`selectSpansWithinLimit`、`summarizeTrace`、`assertTraceStore`；
+  2. `MemoryTraceStore`（`kind=memory`）与 `PgTraceStore`（`kind=postgres`）实现 `upsertSpans/getTrace/listTraces/listSpans`；`PgTraceStore` 全部 SQL 为静态常量 + `$n` 参数绑定（37 列 `INSERT ... ON CONFLICT (project_id, trace_id, span_id) DO NOTHING`），不拼接任何事件字段；
+  3. 每批每 Trace 的写入、超限检测（`COUNT(*)`）、`DELETE ... span_id = ANY($3::text[])`、`gw_traces` 摘要 UPSERT（`truncation_count = gw_traces.truncation_count + $3`）在同一事务内，异常 ROLLBACK；
+  4. 截断策略：必留根 Span（无 parent）、错误 Span 及其祖先闭包（迭代父链），其余槽位按 `(started_at, span_id)` 排序后交替保留最早/最晚窗口；重复 span_id 以已有记录优先（幂等）；
+  5. 游标分页：Trace 按 `COALESCE(started_at, epoch) DESC, trace_id DESC`，Span 按 `(started_at, span_id) ASC`，均取 `limit+1` 判断 `nextCursor`；
+  6. 表结构：`gw_spans`（主键 `project_id, trace_id, span_id`，`CHECK` 校验 hex ID、status 枚举、`duration_ms >= 0`，索引 `(project_id, trace_id, started_at, span_id)`、`(project_id, started_at DESC, trace_id DESC)`、错误 Span 部分索引）与 `gw_traces`（摘要、`truncation_count`、`actor_hash`、指纹列、`git_dirty`）。
+- **Consequences**：可平滑扩 ClickHouse；M2 可在同表上叠加 RLS 与分区；无 Docker 时假客户端单测覆盖参数化、冲突、事务与截断分支，真实 PG 集成待环境就绪由门控补跑。
+
+### ADR-006: `.guanwei.yaml` 路径安全、确定性指纹与设备 `actor_hash` [REQ-004]
+
+- **Context**：ADR-003 要求相对路径排序、模板与渲染指纹分离、`git_dirty`、不跟随仓外 symlink、路径/源码/提示词永不上传。
+- **Decision**：
+  1. `src/config/guanwei-config.mjs`：零依赖 YAML 子集解析；`assertSafeRelativePath` 拒绝绝对路径/反斜杠/`..`；`resolveInsideRoot` 与 `collectMatchedFiles` 对匹配文件做 `realpath` 校验，逃逸的 symlink 记 `SYMLINK_ESCAPE`、断链记 `BROKEN_SYMLINK` 并跳过（不阻塞转发）；报告仅含配置 glob 的 `{pattern, reason}`，不含文件名/绝对路径；
+  2. `src/config/fingerprint.mjs`：文件按相对 POSIX 路径 UTF-8 字典序排序；`normalizeText` 去 BOM、CRLF/CR→LF、去每行尾随空白；`.json` 经 `stableStringify` 按键字典序规范化；聚合哈希为 `sha256('file:'+rel+'\n'+sha256(normalized)+'\n' | sorted)` 前缀 `sha256:`；`prompt_template_hash`/`rendered_prompt_hash`/`agent_config_hash`/`tool_schema_hash` 四集分离，`prompt_version = 'pt-' + templateHash[0..12]`；`getGitInfo` 注入 `code_commit`（短 SHA）与 `git_dirty`（`git status --porcelain --untracked-files=no` 非空即 true；非 git 仓 `code_commit=null, git_dirty=true, reason=NOT_GIT_REPO`）；
+  3. `src/config/actor.mjs`：密钥优先环境变量 `actor.key_env`，其次 `actor.key_file`（`realpath` 校验、权限必须 `0600` 否则 `ACTOR_KEY_PERMISSIONS`、至少 16 字节否则 `ACTOR_KEY_TOO_SHORT`、缺失 `ACTOR_KEY_MISSING`）；`actor_hash = 'actor_' + HMAC-SHA-256(secret, 'guanwei-actor-v1:' + project_id)[0..32]`；`computeCiActorHash(pipelineHash) = 'ci_runner:' + pipelineHash`；
+  4. `src/config/dry-run.mjs` + `bin/guanwei.mjs collector preview` 输出 `{dry_run, config_found, project_id, collector_id, actor_hash, actor_key, fingerprints, details, redaction}`，只含哈希、计数、原因码与脱敏策略概要。
+- **Consequences**：跨机器/跨操作系统换行差异不导致指纹漂移；UI 可区分模板变更与渲染变量变化；Dry-Run 可在接入前验证零泄漏。
+
+### ADR-007: 内置诊断规则与稳定签名（R2 设计） [REQ-005]
+
+- **Decision**：`src/diagnostics/rules.mjs` 提供稳定函数签名 `runM1Diagnostics({ trace, spans }) -> diagnostics[]` 与单规则纯函数（`detectRepeatFailureLoop` / `detectLargePayload` / `detectSlowBottleneck` / `detectTraceIncomplete` 中选 2–3 条内置），输出 `{ rule_id, severity, span_ids, evidence_kind, observed, threshold, summary, missing_evidence_reason? }`；输入为 Relay 归一化事件（含 `field_sources`/`unparsed_meta`），缺失证据不误判；纯函数、确定性、不改入参。
+- **Consequences**：规则集与 `web/src/core/diagnostics.mjs` 既有契约保持语义一致，供 CLI/CI 阻断与工作台展示复用。
+
+### ADR-008: 五类 Token 分档计价与时间一致性（R2 设计） [REQ-006]
+
+- **Decision**：`src/pricing/cost.mjs` 提供 `computeTraceCost(trace, pricingTable, currency)`，按 `input/output/cache_read/cache_write/reasoning` 独立单价求和，返回 `{ amount, currency, pricing_version, completeness: 'complete'|'partial'|null, missing }`；`reasoning_included_in_output` 去重规则防止双计；缺价/缺用量不以 0 替代；`time_inconsistency_ms` 在 `src/diagnostics/timing.mjs` 中按子早于父超过 100ms 计算且不改原始时间戳。
+- **Consequences**：M1 单 Trace 成本在 UI 与 CLI 统一口径，后续 M2 跨 Trace `task_id` 成本复用同模块。
+
+### ADR-009: 纯本地 CLI/CI 回归卡点与 AES-256-GCM Cassette（R2 设计） [REQ-007]
+
+- **Decision**：
+  1. `src/ci/stub-runner.mjs` 实现多响应 Synthetic Stub：按请求指纹（模型/参数/`prompt_template_hash`/`rendered_prompt_hash`/`tool_schema_hash`/规范化请求结构/适配器版本）匹配响应脚本，纯本地、不等 45s 静默窗；退出码 0 通过 / 1 断言失败或命中阻断级规则 / 2 配置或指纹/夹具校验失败；
+  2. `src/ci/cassette.mjs` 使用 `node:crypto` 的 **AES-256-GCM**（每文件随机 12 字节 IV、认证标签、AAD 绑定指纹），不提供任何弱算法/无认证加密选项；指纹不命中一律硬失败（exit 2），绝不回退真实模型；
+  3. CI 身份固定 `ci_runner:<pipeline_hash>`，不读取/上报 commit author 姓名或邮箱；可选异步补传仅携带汇总指标。
+- **Consequences**：与 `docs/architecture-v1.5.md` ADR-007/ADR-009 一致；加密原语有 Node 原生支持，无额外依赖。
+
+### ADR-010: 工作台真数据直连与只读本地 API（R2 设计） [REQ-007]
+
+- **Decision**：新增只读本地 API（`src/api/local-api.mjs`，仅绑定 127.0.0.1，经 `TraceStore` 读取 `listTraces/getTrace/listSpans` 与诊断/成本结果），`web/src` 增加数据源切换（合成样例 / `local-http` 真数据），分页加载、空态与错误态完整；响应仅含归一化元数据，不含正文。`src/sources/source-contract.mjs` 的 `local-http` 契约与 CORS 回环白名单沿用。
+- **Consequences**：工作台不直接访问数据库；M2 企业模式可替换同一 API 的鉴权层。
 
 ## Domain Architecture
 
+### security_and_permission_model
+
+- `DEPLOY_MODE=local` 为 M1 唯一模式：Relay/本地 API 均只绑定 `127.0.0.1`；非 local 部署模式在启动期抛 `DEPLOY_MODE_UNSUPPORTED`，不提供绕过开关；`compose.local.yml` 仅回环端口映射。
+- 入口白名单裁切与 `TraceStore` 分层隔离：Relay 是唯一写入入口；本地 API 只读；CLI 仅本地执行。
+- 密钥权限：`actor.key` 必须 0600；密钥仅本地读取、永不上传、不进日志、不进 Dry-Run 输出；CI 不用 OS Keychain，使用独立 `ci_runner` 标识。
+
+### idempotency_and_audit_trail
+
+- Relay 写入幂等键 `idempotency_key = sha256(project|trace|span)[0..32]`，`TraceStore` 以 `(project_id, trace_id, span_id)` 主键 + `ON CONFLICT DO NOTHING` 去重，返回 `inserted/duplicates/truncated` 统计；MemoryTraceStore 语义一致。
+- 截断可审计：`truncation_count` 在 `gw_traces` 累加并随 `getTrace/listSpans` 返回；`unparsed_meta` 条目逐键记录剥离原因码。
+- 迁移通过 `gw_schema_migrations` 记录已应用版本与时间；指纹与 `actor_hash` 注入每条 Span/摘要，支持回溯。
+
 ### schema_definition
 
-- 事件与协议元数据白名单契约由 `web/src/core/schema.mjs` 与 `web/src/core/redaction.mjs` 定义，保持原样；新版工作台 `buildTraceRawMeta(run, span)` 仅投影 `trace_id / span_id / parent_span_id / host / protocol / kind / name / start_offset_ms / duration_ms / status / error_code / model / tokens_in / tokens_out / output_bytes / content_policy / unparsed_meta` 共 17 个元数据字段，`content_policy` 固定为 `metadata-only`。
-- `web/src/data.mjs` 新版数据集（`PROJECTS / ASSET_INVENTORY / SDK_SNIPPETS / REDACTION_PRESETS`）与 `web/src/data-legacy.mjs` 兼容数据集（`DATASET / PRICING_TABLE / DATASET_VERSION / SDK_GUIDES`）结构各自稳定，同一模块内并存且无字段名冲突；`scripts/build.mjs` 以 `web/src` 为唯一构建源递归复制并生成 SHA-256 manifest。
+- 事件契约字段（`schema_version/trace_id/span_id/parent_span_id/source_type/adapter_name/adapter_version/started_at/ingested_at/duration_ms/status/kind/model/tool_name/finish_reason/session_id/tokens{input,output,cache_read,cache_write,reasoning}/payload_bytes/error_category/correlation_confidence/field_sources/unparsed_meta/idempotency_key/project_id/collector_id/actor_hash/fingerprints{...}`）由 `claude-adapter.mjs` 产出。
+- `unparsed_meta` 六字段与 `web/src/core/redaction.mjs` 一致；`gw_spans`/`gw_traces` 列类型与 CHECK 约束见 ADR-005；JSONB 列保存 `tokens/field_sources/attributes/resource/events/unparsed_meta`。
 
 ### migration_and_rollback_plan
 
-- **数据迁移**：无数据库与持久化数据迁移；`data-legacy.mjs` 由 `main:web/src/data.mjs` 原样复制，保证 `static-source.mjs` 与 `source-contract.test.mjs` 零改动兼容。
-- **资源迁移**：`web/src/ui/*` 与 `tests/trace-ui.test.mjs` 删除；新增 `web/src/data-legacy.mjs`、`tests/workbench-ui.test.mjs`；`.sop/current/` 的 S1–S3 工件按新迭代重写。
-- **回滚路径**：特性分支为单一提交链，任一步骤异常可按提交粒度 `git revert`；整体回滚基准为 `main` `7c205bc`，或直接关闭 PR 并删除分支 `feat/merge-workbench-ui-v2`，不影响 `main` 与 `feat/workbench-ui-v2`。
+- 前向：`0001_init.up.sql`（`CREATE TABLE IF NOT EXISTS gw_spans/gw_traces` + 索引，幂等）；回滚：`0001_init.down.sql`（先删 `gw_traces` 再删 `gw_spans`，`IF EXISTS` 幂等）。
+- `runMigrations(client, {direction})` 在单事务内按版本顺序执行并写/删 `gw_schema_migrations`；失败 ROLLBACK 并抛原始异常；重复 up/down 幂等无操作。
+- 数据兼容：不修改 `web/src/data.mjs`/`data-legacy.mjs` 与既有 `web/src/core` 契约；前端 0.3.0 构建资产不变。
 
 ### api_contract_and_error_handling
 
-- `preview-server.mjs` 契约保持：仅 `GET/HEAD`，其余方法返回 `405` 并带 `Allow: GET, HEAD` 与安全头；非法路径 `400`、穿越 `403`、不存在 `404`，错误响应不回显本机绝对路径；`/favicon.svg` 以 `image/svg+xml` 返回并携带 `nosniff`。
-- `src/sources/source-contract.mjs` 的 `DataSource` 契约、`local-http` 回环/超时/错误信封规则不变；`app.mjs` 内部事件绑定对缺失节点保持幂等，`updateRedactionSandbox()` 对非法 JSON 捕获后输出 `JSON 语法错误` 徽标并回退提示文本，`navigator.clipboard` 不可用时回退为 toast 提示。
-- `build.mjs --check` 对 manifest 缺失、SHA-256 不一致、字节数不一致、未入清单文件与缺少必需产物均以非 0 退出并输出结构化 JSON 摘要。
+- Relay HTTP：`POST /v1/traces|/v1/logs|/v1/metrics`；200 返回 `application/x-protobuf`（Trace 响应可带 PartialSuccess）；405 `Allow: POST`、404、415、400（`INVALID_PROTOBUF`）、413（`PAYLOAD_TOO_LARGE` / `BATCH_TOO_LARGE`）、500 `RELAY_INTERNAL_ERROR`（不泄漏内部细节）。
+- `TraceStoreError` 错误码：`INVALID_PROJECT_ID`/`INVALID_BATCH`/`BATCH_TOO_LARGE`/`INVALID_CURSOR`/`INVALID_ARGUMENT`/`TRACE_NOT_FOUND`；Relay 映射 413/400/500。
+- CLI 退出码：0 成功；2 配置/参数/环境/驱动错误（`ConfigError`/`ActorKeyError`/`RelayError`/`PgClientError`/`MigrationError` 输出 `CODE: message` 到 stderr）；1 未预期错误。`collector preview` 输出稳定 JSON 结构。
 
 ### timeout_and_fallback_strategy
 
-- 预览服务沿用 `clientError` 400 处理与流错误降级（响应头已发送时销毁连接，未发送时返回 500），服务进程不因单请求异常退出。
-- `app.mjs` 瀑布流回放使用 `requestAnimationFrame`，`stopReplay()` 在切换视图、切换项目、收起抽屉与拖拽进度时取消动画帧并复位进度；`evalRunning` 防止重复启动受限容器回归演示；脱敏沙盒输入解析失败时回退为错误徽标而非抛错中断页面。
-- 测试与门禁全部本地离线执行，不依赖任何外部网络服务；本机 Chrome 不可用时 E2E 以明确错误信息失败退出。
+- Relay 请求体超限即拒绝并停止累积（`PAYLOAD_TOO_LARGE` 413）；protobuf 解码有长度与 varint 上限防畸形载荷。
+- PG 驱动缺失/连接串缺失以结构化错误码降级为可读提示，不静默回退到内存存储（`--store pg` 显式选择）；内存存储用于本地零配置与单测。
+- `.guanwei.yaml` 异常文件跳过而非阻塞转发；非 git 目录保守标 `git_dirty=true` 并记原因；actor 密钥缺失时 Dry-Run 返回 `actor_key.error_code` 而非崩溃，Relay 启动期强制要求。
+- R2 CLI/CI 失败硬阻断（exit 1/2），不做静默回退真模型。
+
+### concurrency_and_locking_strategy
+
+- `PgTraceStore` 批次事务：优先使用 `pg.Pool#connect()` 取独占连接执行 `BEGIN ... COMMIT/ROLLBACK`，无 `connect()` 时使用注入的已检出客户端；异常必 ROLLBACK。
+- 幂等依赖数据库唯一主键 + `ON CONFLICT DO NOTHING`，并发重复写入由 PostgreSQL 保证仅一条成功（影响行数区分 inserted/duplicate）；截断在同一事务内完成，避免并发超限。
+- `MemoryTraceStore` 以串行 `async` 方法维护 Map 状态；`allocate` 深拷贝隔离调用方修改。
+- Relay 单进程事件循环处理请求，不共享可变请求状态；截断统计在存储内合并。
 
 ### pii_redaction_and_encryption
 
-- 新版工作台数据全部为 100% 合成脱敏样例，无真实日志、源码、凭据、内网域名或本机路径；`REDACTION_PRESETS` 中的提示词/源码/未知字段值仅用于演示本机拦截，不进入任何网络请求。
-- `redactPayloadObject(obj)` 仅保留白名单元数据键（`span_id / trace_id / host / model / tool_name / duration_ms / tokens_in / tokens_out / status / error_code`）并附加 `content_policy: 'metadata-only'`；敏感正文键（`prompt / source_code / tool_output / gen_ai.prompt / gen_ai.completion / system_instructions / completion`）仅记录键名与字节数；未知字段降级为 `unparsed_meta`（仅 `key_path / value_type / byte_size`）。
-- 构建产物安全扫描（`SECURITY_SCAN_RULES`）与差分审计（`solo-sop diff-audit`）对绝对路径、凭据样式、原始提示词泄露标记、外链 CDN、内联跳过标记进行拦截；仓库禁用真实密钥与患者/企业数据。
+- 入口剥离清单：正文键 `user_prompt`、`response`、`prompt`、`prompt_text`、`completion`、`gen_ai.prompt`、`gen_ai.completion`、`system_instructions`、`source_code`、`tool_input`、`tool_output`、`tool_result`、`tool_arguments` 等；身份键 `user.email`、`user.account_id`、`user.id`、`user.name`、`user.phone`、`user.ip`、`enduser.id` 等；原值 0 落盘，仅 `unparsed_meta` 六字段；日志/指标整体不落盘。
+- `.guanwei.yaml` 路径、文件名、源码、提示词永不进入事件、存储、Dry-Run 输出或日志；指纹仅含哈希与计数。
+- Cassette（R2）采用 AES-256-GCM 随机 IV + AAD 认证，密钥本地保护；无弱算法可选。
 
 ## Rollback Strategy（回滚策略）
 
-- 代码层：分支 `feat/merge-workbench-ui-v2` 按 TASK 提交，可按 commit 逐个 `git revert`；如需整体回退，直接放弃该分支并以 `main` `7c205bc` 为准，原工作树 `feat/workbench-ui-v2`（`b4ec7fa`）与远端 `gh-pages`（`8007374`）不受影响。
-- 数据层：无持久化数据变更；`data-legacy.mjs` 可随时删除并恢复 `static-source.mjs` 指向原 `data.mjs`，无迁移不可逆风险。
-- 发布层：本轮不合并 PR、不发布 `gh-pages`；线上版本切换由后续 PR 合并与 Pages 发布流程单独控制，可回退到上一部署提交 `8007374` 或 `1c6c436`。
+- 代码层：单分支 `feat/m1-local-relay-and-ci` 按 TASK 提交，可按 commit `git revert`；整体回退基准 `origin/main` `e2d38ec`，不触碰已发布 `gh-pages`（`fc65815`）。R1 为纯增量新增 `src/`、`bin/`、`compose.local.yml`、测试与文档，不改既有前端/核心运行路径。
+- 数据层：数据库迁移提供 `0001_init.down.sql`（`store migrate --down`）可逆；`MemoryTraceStore` 无持久化；新表使用独立 `gw_` 前缀，不影响既有结构。
+- 配置层：`.guanwei.yaml` 为可选本地文件（不存在时使用默认配置）；`.guanwei/` 已加入 `.gitignore`，回滚不涉及密钥迁移。
