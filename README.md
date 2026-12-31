@@ -76,6 +76,20 @@ node bin/guanwei.mjs api serve --port 4320 --store memory
 
 安全要点：默认 `metadata-only`（零正文）；Relay 仅接收 `application/x-protobuf`（`/v1/logs` 与 `/v1/metrics` 校验后全部剥离不落盘）；`user_prompt`/`response`/`user.email`/`user.account_id`/`user.id` 及未知键原值 0 落盘，只保留 `unparsed_meta` 六字段元信息；`.guanwei.yaml` 拒绝仓外路径穿越与 symlink 逃逸；架构与阶段 0 实测见 `docs/architecture-v1.5.md`、`docs/stage0-host-otel-matrix.md`。
 
+## Ground Truth 客观验收（YOU-6）
+
+- **公开 CC BY 4.0 脱敏样本**（`fixtures/ground-truth/public-derived.json`，25 条，来自 `nebius/SWE-rebench-openhands-trajectories` revision `35455389ab51bf5e2306bfd436ef72d0f98bf882`，逐条泄漏断言，零正文/源码/路径/身份）+ **合成正负对照**（`fixtures/ground-truth/synthetic.json`，30 条），合计 N = 55；来源与许可见 `fixtures/ground-truth/README.md`。
+- **离线评测与报告**：`docs/m1-ground-truth-report.md`（分来源分规则 TP/FP/FN/TN、Recall/Precision/FPR 与 95% Wilson 区间、全部失败项如实披露、规则修复前后对比）。
+- **定位效率自动化基准**：`docs/m1-locate-benchmark.json`（明确标注「自动化基准，非真人盲测」）；**真人随机分组交叉盲测未执行**（协议 `docs/m1-blind-study-protocol.md` 与计分脚本 `scripts/score-blind-study.mjs`，待招募 ≥8 人）。
+- **真实 PostgreSQL 16 集成**：`npm run test:pg-live` 由 `GUANWEI_TEST_PG_URL` 门控；当前环境无 Docker/PG 时干净跳过并明示未执行，具备环境后一键运行。
+
+```bash
+npm run eval:ground-truth                 # 离线重跑全部样本并重建 docs/m1-ground-truth-report.md
+npm run bench:locate                      # 重建自动化定位基准 docs/m1-locate-benchmark.json
+npm run score:blind-study -- --template   # 输出真人盲测空白采集模板
+npm run test:pg-live                      # 真实 PG 集成（GUANWEI_TEST_PG_URL 未设置时干净跳过）
+```
+
 ## 测试与构建
 
 ```bash
@@ -115,6 +129,7 @@ guanwei/
 │   ├── config/                # .guanwei.yaml 解析与路径安全、确定性指纹、设备 actor_hash、Dry-Run
 │   ├── storage/               # TraceStore 契约、MemoryTraceStore、PgTraceStore、迁移执行器与 SQL
 │   ├── diagnostics/           # 3 条内置 Agent 故障规则、时间倒挂检测与稳定签名
+│   ├── eval/                  # Ground Truth 评测引擎（Wilson 区间）、定位基准、盲测分组与计分
 │   ├── pricing/               # 单 Trace 五类 Token 分档计价（缺价未定价、reasoning 去重）
 │   ├── ci/                    # 多响应 Synthetic Stub 运行器、请求指纹、AES-256-GCM 授权 Cassette
 │   └── api/                   # 本机只读 API + 工作台静态托管（仅 127.0.0.1、严格 CSP）

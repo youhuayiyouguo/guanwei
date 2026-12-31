@@ -83,6 +83,15 @@ function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+/** 路径百分号编码解码：非法 UTF-8 序列或残缺转义一律映射为 400 INVALID_PATH_ENCODING。 */
+export function decodePathSegment(raw) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new LocalApiError('INVALID_PATH_ENCODING', '路径百分号编码非法', 400);
+  }
+}
+
 function summarizeMetricsForApi(traceId, traceDetail, pricingTable) {
   if (!traceDetail) return null;
   const spans = traceDetail.spans || [];
@@ -178,7 +187,7 @@ export function createLocalApiServer({
     }
     const spansMatch = pathname.match(/^\/api\/traces\/([^/]+)\/spans$/);
     if (spansMatch) {
-      const traceId = decodeURIComponent(spansMatch[1]);
+      const traceId = decodePathSegment(spansMatch[1]);
       const cursor = query.get('cursor');
       const limitRaw = query.get('limit');
       const detail = await store.getTrace(projectId, traceId);
@@ -197,7 +206,7 @@ export function createLocalApiServer({
     }
     const traceMatch = pathname.match(/^\/api\/traces\/([^/]+)$/);
     if (traceMatch) {
-      const traceId = decodeURIComponent(traceMatch[1]);
+      const traceId = decodePathSegment(traceMatch[1]);
       const detail = await store.getTrace(projectId, traceId);
       if (!detail) {
         sendJson(res, 404, { ok: false, error: { code: 'TRACE_NOT_FOUND', message: `未找到追踪 ${traceId}` } }, { headOnly });
@@ -293,6 +302,10 @@ export function createLocalApiServer({
     if (isApi) {
       handleApi(req, res, pathname, headOnly).catch((error) => {
         if (res.writableEnded) return;
+        if (error instanceof LocalApiError) {
+          sendJson(res, error.status || 400, { ok: false, error: { code: error.code, message: error.message } }, { headOnly });
+          return;
+        }
         if (error instanceof TraceStoreError) {
           const status = ['INVALID_CURSOR', 'INVALID_ARGUMENT', 'INVALID_PROJECT_ID'].includes(error.code) ? 400 : error.code === 'TRACE_NOT_FOUND' ? 404 : 500;
           sendJson(res, status, { ok: false, error: { code: error.code, message: error.message } }, { headOnly });
