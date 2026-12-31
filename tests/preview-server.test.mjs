@@ -219,3 +219,45 @@ test('[AC-009.4] HEAD 返回空响应体，流错误优雅处理且服务持续�
     fs.rmSync(fixture.base, { recursive: true, force: true });
   }
 });
+
+test('[AC-002.1] 加固版预览服务对真实 web/src 生效：新版前端资源、favicon.svg 与严格 CSP/405', async () => {
+  const preview = createPreviewServer({ rootDir: DEFAULT_ROOT, port: 0 });
+  const address = await preview.listen();
+  try {
+    const port = address.port;
+    const assets = [
+      ['/', 'text/html; charset=utf-8'],
+      ['/app.mjs', 'application/javascript; charset=utf-8'],
+      ['/data.mjs', 'application/javascript; charset=utf-8'],
+      ['/styles.css', 'text/css; charset=utf-8'],
+      ['/favicon.svg', 'image/svg+xml'],
+      ['/core/schema.mjs', 'application/javascript; charset=utf-8'],
+      ['/sources/static-source.mjs', 'application/javascript; charset=utf-8']
+    ];
+    for (const [reqPath, contentType] of assets) {
+      const res = await request({ port, reqPath });
+      assert.equal(res.status, 200, `${reqPath} 应返回 200`);
+      assert.equal(res.headers['content-type'], contentType, `${reqPath} MIME 不正确`);
+      assert.equal(res.headers['content-security-policy'], CSP_HEADER, `${reqPath} 应携带严格 CSP`);
+      assert.equal(res.headers['x-content-type-options'], 'nosniff');
+      assert.equal(res.headers['x-frame-options'], 'DENY');
+      assert.equal(res.headers['referrer-policy'], 'no-referrer');
+    }
+    const html = await request({ port, reqPath: '/' });
+    assert.ok(html.body.includes('href="./favicon.svg"'), '首页应声明 SVG 图标以避免 /favicon.ico 404');
+    assert.ok(html.body.includes('id="view-traces"') && html.body.includes('id="view-evals"') && html.body.includes('id="view-ingest"'));
+    assert.equal(/rel="icon"[^>]*favicon\.ico/.test(html.body), false);
+
+    const post = await request({ port, reqPath: '/', method: 'POST' });
+    assert.equal(post.status, 405);
+    assert.equal(post.headers.allow, 'GET, HEAD');
+    const traversal = await request({ port, reqPath: '/../package.json' });
+    assert.equal(traversal.status, 403);
+    assert.equal(traversal.body.includes('"scripts"'), false);
+    const missingIcon = await request({ port, reqPath: '/favicon.ico' });
+    assert.equal(missingIcon.status, 404);
+    assert.equal(missingIcon.headers['content-security-policy'], CSP_HEADER);
+  } finally {
+    await preview.close();
+  }
+});

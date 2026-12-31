@@ -21,7 +21,7 @@ function makeTempDir(prefix = 'gw-build-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('[AC-010.3] 构建以 web/src 为唯一源输出 dist 与含 SHA-256 的 manifest 并通过安全扫描', () => {
+test('[AC-002.3] 构建以 web/src 为唯一源输出 dist 与含 SHA-256 的 manifest 并通过安全扫描', () => {
   const tmp = makeTempDir();
   const distDir = path.join(tmp, 'dist');
   try {
@@ -40,13 +40,14 @@ test('[AC-010.3] 构建以 web/src 为唯一源输出 dist 与含 SHA-256 的 ma
     assert.equal(manifest.sourceDir, 'web/src');
     const sourceFiles = fs.readdirSync(DEFAULT_SOURCE_DIR, { recursive: true }).filter((item) => typeof item === 'string' && fs.statSync(path.join(DEFAULT_SOURCE_DIR, item)).isFile()).length;
     assert.equal(manifest.files.length, sourceFiles, '应包含全部 web/src 源文件');
-    assert.ok(manifest.files.length >= 18);
+    assert.ok(manifest.files.length >= 12);
     const paths = manifest.files.map((file) => file.path);
     const requiredFiles = [
       'index.html',
       'styles.css',
       'app.mjs',
       'data.mjs',
+      'favicon.svg',
       'core/schema.mjs',
       'core/redaction.mjs',
       'core/diagnostics.mjs',
@@ -76,7 +77,7 @@ test('[AC-010.3] 构建以 web/src 为唯一源输出 dist 与含 SHA-256 的 ma
   }
 });
 
-test('[AC-010.3] 产物篡改、缺失或多余文件会被 manifest 校验拦截', () => {
+test('[AC-002.3] 产物篡改、缺失或多余文件会被 manifest 校验拦截', () => {
   const tmp = makeTempDir();
   const distDir = path.join(tmp, 'dist');
   try {
@@ -102,7 +103,7 @@ test('[AC-010.3] 产物篡改、缺失或多余文件会被 manifest 校验拦�
   }
 });
 
-test('[AC-010.3] 安全扫描拦截绝对路径、凭据、原始提示词/源码泄露与外链 CDN', () => {
+test('[AC-002.3] 安全扫描拦截绝对路径、凭据、原始提示词/源码泄露与外链 CDN', () => {
   const tmp = makeTempDir();
   try {
     fs.writeFileSync(path.join(tmp, 'clean.html'), '<!doctype html><p>ok</p>');
@@ -139,7 +140,7 @@ test('[AC-010.3] 安全扫描拦截绝对路径、凭据、原始提示词/源�
   }
 });
 
-test('[AC-010.4] package.json 脚本、.sop/config.json 与 CI/Pages 工作流模板完整', () => {
+test('[AC-004.2] package.json 脚本、.sop/config.json 与 CI/Pages 工作流模板完整', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   for (const script of ['test', 'test:unit', 'test:e2e', 'build', 'build:check', 'preview']) {
     assert.equal(typeof pkg.scripts[script], 'string', `缺少 npm 脚本 ${script}`);
@@ -174,14 +175,14 @@ test('[AC-010.4] package.json 脚本、.sop/config.json 与 CI/Pages 工作流�
   assert.ok(deploy.includes('dist'));
 });
 
-test('[AC-010.1] 单元测试体系使用 node:test + assert/strict、全部绑定 AC 标签且禁止跳过/关注/空断言', () => {
+test('[AC-003.1] 单元测试体系使用 node:test + assert/strict、全部绑定 AC 标签且禁止跳过/关注/空断言', () => {
   const testsDir = path.join(ROOT, 'tests');
   const testFiles = fs
     .readdirSync(testsDir)
     .filter((name) => name.endsWith('.test.mjs'))
     .sort();
   assert.ok(testFiles.length >= 8, `单元测试文件数量不足: ${testFiles.length}`);
-  const requiredModules = ['schema', 'redaction', 'diagnostics', 'trace-tree', 'metrics', 'source-contract', 'trace-ui', 'preview-server'];
+  const requiredModules = ['schema', 'redaction', 'diagnostics', 'trace-tree', 'metrics', 'source-contract', 'workbench-ui', 'preview-server'];
   for (const moduleName of requiredModules) {
     assert.ok(testFiles.includes(`${moduleName}.test.mjs`), `缺少测试文件 ${moduleName}.test.mjs`);
   }
@@ -200,4 +201,29 @@ test('[AC-010.1] 单元测试体系使用 node:test + assert/strict、全部绑�
     }
   }
   assert.ok(totalCases >= 45, `单元测试用例应覆盖全部 AC，当前仅 ${totalCases} 条`);
+});
+
+test('[AC-002.3] 新版静态资产（三视图入口、favicon.svg 与核心引擎）全部进入构建清单且无外链', () => {
+  const tmp = makeTempDir();
+  const distDir = path.join(tmp, 'dist');
+  try {
+    const result = build({ distDir, generatedAt: '2026-12-31T00:00:00.000Z' });
+    assert.equal(result.ok, true);
+    assert.equal(result.scan.passed, true);
+    assert.equal(result.scan.findings.length, 0, '安全扫描应 0 命中');
+    assert.ok(result.scan.scannedFiles >= 10, '安全扫描应覆盖全部文本产物');
+    const manifest = JSON.parse(fs.readFileSync(path.join(distDir, 'manifest.json'), 'utf8'));
+    const paths = manifest.files.map((file) => file.path);
+    assert.ok(paths.includes('favicon.svg'), 'manifest 应包含修复后的 SVG 图标');
+    assert.ok(paths.includes('app.mjs') && paths.includes('data.mjs') && paths.includes('styles.css') && paths.includes('index.html'));
+    assert.equal(paths.some((p) => p.startsWith('ui/')), false, '构建产物不应残留已移除的旧版 ui/ 模块');
+    const distIndex = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+    assert.ok(distIndex.includes('href="./favicon.svg"'), '产物 index.html 应声明 favicon.svg');
+    assert.ok(distIndex.includes('id="view-evals"') && distIndex.includes('id="view-ingest"'), '产物应包含新版三视图壳层');
+    const distApp = fs.readFileSync(path.join(distDir, 'app.mjs'), 'utf8');
+    assert.equal(/\sstyle\s*=\s*["']/.test(distApp), false, '产物 app.mjs 不应包含内联 style 属性');
+    assert.equal(/https?:\/\//.test(distApp), false, '产物 app.mjs 不应包含外链 URL');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

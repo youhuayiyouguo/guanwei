@@ -143,6 +143,7 @@ class CdpPage {
     this.consoleErrors = [];
     this.pageErrors = [];
     this.requests = [];
+    this.responses = [];
     this.externalRequests = [];
     this.origin = null;
     this.listener = (message) => this.onEvent(message);
@@ -174,13 +175,21 @@ class CdpPage {
       if (/^https?:\/\//i.test(url) && this.origin && !url.startsWith(this.origin)) {
         this.externalRequests.push(url);
       }
+    } else if (method === 'Network.responseReceived') {
+      const response = params.response || {};
+      this.responses.push({ url: response.url || '', status: response.status || 0, mimeType: response.mimeType || '' });
     }
   }
 
   resetErrors() {
     this.consoleErrors = [];
     this.pageErrors = [];
+    this.responses = [];
     this.externalRequests = [];
+  }
+
+  async addInitScript(source) {
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source }, this.sessionId);
   }
 
   async setViewport(width, height) {
@@ -205,8 +214,9 @@ class CdpPage {
     await this.send('Page.navigate', { url }, this.sessionId);
     await Promise.race([loaded, delay(10000)]);
     await this.waitFor(() => {
-      const main = document.getElementById('mainView');
-      return Boolean(main && main.children.length > 0);
+      const shell = document.querySelector('.app-shell');
+      const rows = document.querySelectorAll('#tracesTableBody .trace-row');
+      return Boolean(shell && rows.length > 0);
     });
   }
 
@@ -223,8 +233,9 @@ class CdpPage {
     await this.send('Page.reload', {}, this.sessionId);
     await Promise.race([loaded, delay(10000)]);
     await this.waitFor(() => {
-      const main = document.getElementById('mainView');
-      return Boolean(main && main.children.length > 0);
+      const shell = document.querySelector('.app-shell');
+      const rows = document.querySelectorAll('#tracesTableBody .trace-row');
+      return Boolean(shell && rows.length > 0);
     });
   }
 
