@@ -1,129 +1,80 @@
-# S2: 观微（Guanwei）T2 升级 — 系统架构与契约设计
+# 观微（Guanwei）新版前端融合 main 基线 — 架构与契约设计（S2）
 
-> 基线：`docs/architecture-v1.2.md`（ADR-001 ~ ADR-007 企业自托管架构基线）与 `AGENTS.md` 安全红线。
-> 本轮实现范围：零依赖原生 ESM 核心引擎 + 高审美前端工作台 + 本地预览服务加固 + 构建/测试/CI 体系；真实数据库、OIDC、容器执行器与采集器服务端不在本轮落地。
+- **基线**：`origin/main`（`7c205bc`，T2 满配工程基线）
+- **移植来源**：`origin/feat/workbench-ui-v2`（`b4ec7fa`，老板新版前端）
+- **工作分支**：`feat/merge-workbench-ui-v2`（独立 worktree `.worktrees/merge-workbench-ui-v2`）
+- **关联需求**：`.sop/current/01-req.md`（REQ-001 ~ REQ-004）
 
 ## Architecture Decisions
 
-### ADR-001: 零依赖原生 ESM 分层与白名单事件归一化 [REQ-001] [REQ-002]
-- **Context**：核心数据契约必须在 Node 18+ 测试环境与浏览器工作台共用同一份实现，且未知宿主字段不得夹带正文或凭据透传。
+### ADR-001: 以 main 模块化基线为唯一主干承载新版单体前端，并以 data-legacy 兼容层保持 static-demo 契约 [REQ-001]
+
+- **Context**：`b4ec7fa` 直接基于初始原型 `2981077` 开发，与 `main` 谱系分叉；其 `web/src/app.mjs` 为单体交互控制器（约 1340 行），`data.mjs` 提供 `PROJECTS / ASSET_INVENTORY / SDK_SNIPPETS / REDACTION_PRESETS`，而 `main` 的 `sources/static-source.mjs` 与既有单测依赖 `DATASET / PRICING_TABLE / DATASET_VERSION`。
 - **Decision**：
-  - 目录分层：`web/src/core/*`（纯函数、无 DOM/网络/时钟依赖）、`web/src/sources/*`（数据源契约与适配器）、`web/src/ui/*`（视图与受控 DOM 构建）、`web/src/app.mjs`（状态与事件委派）、`scripts/*`（预览服务与构建脚本）。
-  - `parseEvent(input, { source })` 返回判别联合 `{ ok: true, value: NormalizedEvent } | { ok: false, error: ValidationError }`，其中 `ValidationError = { code, field, message }`；所有输入先做类型守卫，永不抛出未捕获错误。
-  - 白名单字段常量 `EVENT_FIELDS` 与 `KIND_ENUM` / `STATUS_ENUM` 在 `schema.mjs` 单点声明；未知输入字段不进入 `value`，仅统计其数量并在 `value.parse_error_code` 记录 `UNKNOWN_FIELDS_DROPPED`。
-  - `redactUnknown(input, allowlist, limits)` 返回 `{ safe, unparsedMeta }`；`safe` 仅复制 allowlist 中声明的字段（深拷贝并截断至限值），未知字段只生成 `{ key_path, value_type, byte_size, location, parse_error_code, adapter_version }` 六字段元信息，绝不复制任何原值；`limits = { maxDepth: 4, maxBytes: 4096, maxEntries: 32 }` 可覆盖，超过即剥离并标注 `DEPTH_EXCEEDED` / `SIZE_EXCEEDED` / `TRUNCATED`。
-- **Consequences**：核心模块可在 `node:test` 中直接导入验证；任何宿主升级产生的新字段默认只留元信息，Dry-Run 预览与真实上送共用同一函数，保证“所见即所送”。
+  1. 以 `main` 为基线，仅移植 `web/src/{app.mjs,data.mjs,index.html,styles.css}` 四个文件，保留 `core/`、`sources/`、`scripts/build.mjs`、加固版 `scripts/preview-server.mjs`、`docs/` 全部资产；
+  2. 旧版 `web/src/ui/*` 与对应 `tests/trace-ui.test.mjs` 随新版单体前端移除，构建清单只包含实际被 `index.html` 与 `app.mjs` 使用的资源；
+  3. 将 `main` 原 `web/src/data.mjs` 冻结为 `web/src/data-legacy.mjs`，新版 `data.mjs` 末尾以 `export { DATASET, PRICING_TABLE, DATASET_VERSION, SDK_GUIDES } from './data-legacy.mjs'` 兼容导出，`static-source.mjs` 与既有核心测试零修改继续通过；
+  4. `app.mjs` 保持唯一依赖 `./data.mjs`，并导出纯函数（`filterRuns / pickDefaultSpan / fmtMs / fmtTokens / escapeHtml / computeEvalDeltas / buildTraceRawMeta / redactPayloadObject`），DOM 引导逻辑收敛至 `initApp()` 并仅在浏览器环境执行，使 Node 单测可直接导入。
+- **Consequences**：`main` 的全部 T2 资产与测试原样保留；构建产物新增 `data-legacy.mjs`（合成脱敏，无敏感内容）；后续 M1 可将 `PROJECTS` 适配到新的 DataSource 实现而不破坏兼容层。
 
-### ADR-002: 确定性诊断规则与调用树（不伪造父节点） [REQ-003] [REQ-004]
-- **Context**：工程师需要可解释、可复现、可定位证据的故障归因；外部 LLM Judge 不可作为必需依赖，不完整 Trace 不得被“脑补”修复。
+### ADR-002: 严格 CSP 下的样式分层：静态样式类名 + CSSOM 动态几何 + favicon.svg 显式声明 [REQ-002]
+
+- **Context**：加固版 `preview-server.mjs` 下发 `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; ...`，不包含 `'unsafe-inline'`；`b4ec7fa` 的 `app.mjs` 在 `innerHTML` 模板中包含 15 处内联 `style="..."` 属性，会被浏览器 CSP 拦截并产生控制台违规；同时 `index.html` 未声明图标，导致浏览器请求 `/favicon.ico` 返回 404。
 - **Decision**：
-  - `runDiagnostics({ spans, rules, thresholds })` 为纯函数，默认规则表 `DEFAULT_RULES` 声明 `ruleId / ruleVersion / severity / evidenceKind`；默认阈值 `{ repeatFailureCount: 3, slowSpanMs: 8000, largePayloadBytes: 20000 }`。
-  - 4 类规则实现：
-    1. `REPEAT_FAILURE_LOOP`（观测事实，danger）：按工具名扫描连续失败序列，长度 `>= repeatFailureCount` 命中，`observed = { tool, consecutiveFailures }`。
-    2. `SLOW_BOTTLENECK`（观测事实，warn）：`durationMs >= slowSpanMs` 命中，含等值边界。
-    3. `LARGE_PAYLOAD`（观测事实，warn）：`payloadBytes >= largePayloadBytes` 命中；缺值不命中并写入 `missingEvidenceReason: 'MISSING_PAYLOAD_BYTES'`（用于缺值 Span 证据提示）。
-    4. `TRACE_INCOMPLETE`（启发推断，warn）：分别检测缺失父节点 `MISSING_PARENT_SPAN`、迟到乱序 `LATE_CHILD_SPAN`、循环引用 `CYCLE_REFERENCE`，每条输出独立诊断，不修改 `parent_span_id`。
-  - 输出稳定排序键：`severityRank`（danger=0, warn=1, info=2）→ `impact` 降序（耗时/字节或失败次数）→ `ruleId` 字典序 → `spanIds.join(',')`。
-  - `buildTraceTree(spans)` 使用 `Map<spanId, node>` 建索引，按 `parent_span_id` 挂载；缺失父节点创建 `kind: 'gap'`, `isGap: true`, `reason: 'MISSING_PARENT_SPAN:<id>'` 的占位根节点并进入 `missingParents`；时间重叠的兄弟节点组成 `lanes` 泳道；DFS 使用 `visiting` 集合检测环并写入 `cycles`，确保有限时间返回且不丢 Span。
-- **Consequences**：诊断与调用树完全确定性，可在 Node 单测覆盖阈值上下边界、缺值、断链与环。
+  1. 静态内联样式全部下沉为 `styles.css` 末尾的 CSP 兼容样式钩子类（`.s-val-protocol`、`.kv-grid-spaced`、`.info-card-note`、`.insp-sandbox-btn`、`.protocol-inline`、`.m-main-sm`、`.eval-case-title`、`.eval-case-delta`、`.eval-insp-head`、`.mono-sm`、`.kv-v-sm`、`.code-sm`），样式声明与原内联值逐项等价；
+  2. 动态几何量（执行树缩进、瀑布流条形 `left/width`、评测进度条宽度）在模板中改为 `data-indent` / `data-wf-left` / `data-wf-width` / `data-eval-width`，挂载后由 `applyDynamicGeometry(root)` 经 CSSOM `style.setProperty('--indent' | '--wf-left' | '--wf-width' | '--eval-width', ...)` 写入，样式表通过 `var(--...)` 消费；CSSOM 写入不受 `style-src` 拦截；
+  3. `index.html` 头部新增 `<link rel="icon" href="./favicon.svg" type="image/svg+xml" />`，复用主干 `web/src/favicon.svg`，不再发起 `/favicon.ico` 请求；
+  4. 不修改 CSP 响应头、不放宽 `preview-server.mjs` 安全策略、不引入 `'unsafe-inline'`。
+- **Consequences**：新版视觉与交互不变，严格 CSP 下 0 违规；`app.mjs` / `index.html` 不含任何内联 `style` 属性与内联事件，由单测静态扫描与 E2E `securitypolicyviolation` 监听双重守护。
 
-### ADR-003: 指标聚合、费用定价与数据源契约 [REQ-005] [REQ-006]
-- **Context**：前端需要在不依赖后端服务的前提下演示筛选、汇总、费用与评测统计；下轮阶段 1 将接入本机 `local-http` 采集器适配器。
+### ADR-003: 测试分层：纯函数单测 + 静态契约扫描 + 零依赖 CDP 多视口 E2E [REQ-003]
+
+- **Context**：新版前端为单体控制器，需在不引入测试框架与 DOM 模拟库的前提下建立可追溯的真实测试。
 - **Decision**：
-  - `filterRuns(runs, filters)` 纯函数，支持 `projectId / host / status / from / to / model / minCost / maxCost / query` 组合过滤；时间比较基于 `startedAtMs`（数值时间戳，避免时区歧义），关键词匹配标题/宿主/模型/工具名，返回浅拷贝数组。
-  - `summarizeMetrics(runs)` 输出 `{ total, okCount, warnCount, errorCount, successRate, avgDurationMs, p95DurationMs, totalTokens, totalCost, unpricedCount }`，所有除法做零分母保护，输出经 `Number.isFinite` 校验。
-  - `computeCost({ model, tokens }, pricingTable, currency)` 以“每百万 Token 单价”计算：`(in * inputPerM + out * outputPerM + cacheRead * cacheReadPerM) / 1_000_000`；`pricingTable = { version, currency, rates: [{ model, inputPerM, outputPerM, cacheReadPerM?, source }] }`；缺价或输入非法返回 `null`，由 UI 渲染“未定价”。
-  - `summarizeEvalSamples(samples)` 输出 `{ n, mean, median, stdDev, min, max, lower, upper }`（总体标准差 `sqrt(Σ(x-mean)²/n)`），空样本全部 `null`/`0` 且无 `NaN`。
-  - `DataSource` 契约：`{ kind, version, listProjects(), listRuns(projectId), getTrace(runId), listEvals(projectId) }`；`createStaticSource(seed)` 返回 `kind: 'static-demo'`, `version: '1.0.0'`，每次返回深拷贝；`createLocalHttpSource({ baseUrl, timeoutMs })` 仅接受 `http://127.0.0.1:<port>` 或 `http://localhost:<port>`，否则抛出 `{ code: 'NON_LOOPBACK_HOST' }`，预留 `GET /api/projects|runs|traces|evals` 与错误信封 `{ ok: false, error: { code, message } }`，`CORS` 白名单固定 `http://127.0.0.1` 同源。
-- **Consequences**：核心统计可单测；未来 `local-http` 适配器只需实现同一契约替换 `static-demo`，前端状态层无需改动。
+  1. `tests/workbench-ui.test.mjs` 直接导入 `app.mjs` 纯函数与 `data.mjs` 数据集，断言筛选、默认证据步骤、格式化与转义、评测差值、元数据投影、Dry-Run 脱敏零泄漏、CSP 静态契约、数据集合规、SoloSOP 工件与交付契约；
+  2. `tests/build.test.mjs` 更新资源清单断言（含 `favicon.svg`、禁止 `ui/` 残留、构建版本 `0.3.0`）；`tests/preview-server.test.mjs` 新增针对真实 `web/src` 的加固验证（严格 CSP、`POST 405`、穿越 `403`、`/favicon.svg 200`）；
+  3. `tests/browser/cdp.mjs` 的 `goto/reload` 就绪条件改为新版工作台壳层，并新增 `Network.responseReceived` 响应状态采集；`tests/browser/e2e.mjs` 重写为覆盖三视图、主题、项目切换、筛选、抽屉键盘导航、执行树/瀑布流回放、检视器、评测运行、脱敏沙盒、Live Tail 及 375/390/768/1440 视口的端到端断言，启动时注入 `securitypolicyviolation` 监听并断言 0 违规、0 404。
+- **Consequences**：每个 AC 在测试文件中有 `[AC-xxx.y]` 标签与真实断言，可被 `solo-sop trace` 与 `diff-audit` 校验。
 
-### ADR-004: 100% 合成脱敏数据集规范 [REQ-006]
-- **Context**：阶段 0–3 严禁真实企业数据进入仓库；前端演示需要覆盖全部诊断类别与边界。
-- **Decision**：
-  - `web/src/data.mjs` 定义 `DATASET_VERSION` 与 `DATASET = { projects: [...] }`，包含 3 个合成项目：`code-copilot`（代码研发助手）、`order-agent`（订单客服智能体）、`sql-analyst`（SQL 数据分析智能体）。
-  - 每个项目包含：`id/name/owner/hosts`、`runs[]`（含 `spans[]`、`baseline`、`evalSamples`）、`evals`（baseline/candidate 与逐条断言及 `spanId` 关联）、`pricing`（内置基准 + 企业自定义价目表，至少一个缺价模型用于展示“未定价”）、`assets`（只读 Skills / MCP Schema 清点）、`policies`（保留期与 Egress 白名单只读样例）。
-  - Span 字段严格对齐 `parseEvent` 契约；`unparsed_meta` 样例仅含 `key_path / value_type / byte_size / location / parse_error_code / adapter_version`；路径一律使用 `synthetic://` 或 `/synthetic/` 占位；模型名使用合成标识（如 `gw-synth-sonnet`、`gw-synth-qwen`、`unpriced-internal-model`）。
-- **Consequences**：`tests/source-contract.test.mjs` 可对数据集执行合规扫描与四类规则覆盖断言；仓库零真实企业信息。
+### ADR-004: SoloSOP T2 门禁与分支隔离交付 [REQ-004]
 
-### ADR-005: 前端架构、视觉系统与 XSS/CSP 安全边界 [REQ-007] [REQ-008]
-- **Context**：老板明确要求“前端一定得好看”，且必须兼容严格 CSP：`script-src 'self'; style-src 'self'`。
-- **Decision**：
-  - **视觉方向**：Light-first「温润瓷白」+ 暗夜「Obsidian」双主题；瓷白底 `#F6F5F2`（暖灰白）、纸面 `#FFFFFF`、墨色 `#14161A`、强调色「观微青」`#0F6B5C`（克制墨绿青，配暖铜色 `#B4713A` 辅助）；暗夜底 `#0F1115`、面 `#161920`、强调 `#52C7B3`。所有颜色抽为 CSS 自定义属性，`[data-theme="dark"]` 覆盖，对比度校验 ≥ 4.5:1。
-  - **排版**：`-apple-system / "PingFang SC" / "Noto Sans SC"` 作为界面字；等宽数字使用 `ui-monospace, "SF Mono", "JetBrains Mono", monospace` + `font-variant-numeric: tabular-nums`；标题层级 28/20/15/13/12px，字距克制。
-  - **布局**：左侧 232px 导航（移动端抽屉）+ 顶栏上下文条（项目切换、DEPLOY_MODE 标识、4 宿主心跳、零正文锁、币种、主题、⌘K、演示空态）+ 主内容区；总览首屏为“主指标（左 2/3 宽，含大数字 + 折线） + 2 个辅助指标”的非等权指标条，下方采用主次双栏：左 2/3「诊断收件箱」为视觉第一主角，右 1/3「最近运行」；≤1024px 双栏折为单栏；≤640px 全宽堆叠并保证触控热区 ≥ 44px。
-  - **交互设计**：全局 `document` 事件委托（`data-action` 属性），不使用任何内联 `onclick`；搜索输入框与筛选控件驻留在未重建的静态容器中，仅更新 `#runsTbody` 与结果计数，input 处理函数检查 `e.isComposing` 并在 IME 合成结束后再更新；静音集合写入 `localStorage['gw:mutedDiagnostics']`；主题写入 `localStorage['gw:theme']`；演示空态切换通过状态标记渲染空态视图。
-  - **安全构建**：`web/src/ui/dom.mjs` 提供 `el(tag, attrs, children)` 受控 DOM 构建（仅 `textContent` 写入文本，禁止 `innerHTML` 拼接不可信内容）；字符串模板仅用于本模块内受控静态结构，全部数据经 `escapeHtml()`（`& < > " '`）；`showModal` 只接受 DOM 节点或受控构建函数，不接受任意 HTML 字符串；SVG 颜色只接受 `currentColor` 或白名单 token；全站无 `eval`、`new Function`、内联脚本与内联样式属性（`style=` 仅由受控数值白名单生成）。
-  - **无障碍与动效**：`:focus-visible` 2px 外轮廓；`@media (prefers-reduced-motion: reduce)` 关闭过渡与动画；轨迹列表 role/aria-selected 与键盘 ↑/↓/Enter 支持；ARIA live 提示（toast）。
-- **Consequences**：严格 CSP 下无内联脚本/样式报错；XSS 注入面收敛为受控文本节点与转义模板；视觉精细度达到 Linear × Stripe × Vercel × Apple HIG 工作台标准。
+- **Context**：本轮为 T2 迭代，需保留可追溯的需求、架构、设计、验证与审计证据。
+- **Decision**：在独立 worktree 分支开发，按 TASK 切分提交并在提交信息中携带 `TASK-xxx` / `REQ-xxx`；`.sop/current/` 落盘 `profile.json`、`01-req.md`、`02-arch.md`、`03-design.md`、`05-verify-report.json`；`03-design.md` 的 `Files:` 列表作为 Scope Guard 白名单覆盖全部变更文件；L4 独立 UAT 签核留待测试质检盲审后写入 `05-uat-signoff.md`。
+- **Consequences**：分支提交历史与 PR 描述可逐条回溯到 AC；不污染 `main` 与 `feat/workbench-ui-v2` 原分支。
 
-### ADR-006: 本地预览服务安全边界 [REQ-009]
-- **Context**：`preview-server.mjs` 需要在本机与 CI 中安全托管 `web/src`，阻断路径穿越与敏感文件读取。
-- **Decision**：
-  - `createPreviewServer({ rootDir, port })` 仅绑定 `127.0.0.1`；解析 `--port` 与 `process.env.PORT`，范围 1–65535 校验。
-  - 请求处理顺序：方法白名单（GET/HEAD）→ URL 解析（`new URL` 失败返回 400）→ 拒绝 `\0`、反斜杠、非法百分号编码（`decodeURIComponent` try/catch 返回 400）→ 路径规范化 → `path.resolve(rootDir, '.' + pathname)` → `path.relative(rootDir, target)` 必须以非 `..` 且不以 `..` 开头且非绝对路径，否则 403 → 目录或不存在返回 404。
-  - 统一响应头：`Content-Type`（按扩展名白名单）、`Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Cache-Control: no-store`。
-  - 流读取错误通过 `stream.on('error')` 销毁连接，不抛出未捕获错误；错误页只返回通用文本，不包含任何绝对路径或堆栈。
-- **Consequences**：`tests/preview-server.test.mjs` 可启动随机端口服务并发送原始 HTTP 请求（`http.request`）验证穿越、方法、响应头与 HEAD。
+## Domain Architecture
 
-### ADR-007: 构建产物清单、安全扫描与 CI/SOP 门禁 [REQ-010]
-- **Context**：GitHub Pages 发布需要可验证的静态产物，且开源仓库必须防止本机路径、凭据与真实提示词混入产物。
-- **Decision**：
-  - `scripts/build.mjs` 以 `web/src` 为唯一源目录复制到 `dist/`（清空旧 `dist/`），遍历生成 `dist/manifest.json`：`{ buildVersion, sourceDir: 'web/src', generatedAt, files: [{ path, bytes, sha256 }], totalBytes }`（`generatedAt` 来自 `SOURCE_DATE_EPOCH` 或运行时 ISO）。
-  - 产物安全扫描 `scanArtifacts(distDir)`：阻断规则包括本机绝对路径（`/Users/`、`/home/`、`C:\Users\`）、凭据模式（`AKIA...`、`ghp_...`、`sk-live-...`、`BEGIN PRIVATE KEY`）、提示词/源码泄露标记（`RAW_PROMPT_BODY`、`SOURCE_CODE_DUMP` 等测试敏感词）、外链 CDN（`cdn.jsdelivr.net`、`unpkg.com`、`cdnjs.cloudflare.com`、`fonts.googleapis.com`、`googleapis.com`）；命中即打印文件与行号并退出 1。
-  - `package.json` 脚本：`test`（`npm run test:unit && npm run test:e2e`）、`test:unit`（`node --test tests/*.test.mjs`）、`test:e2e`（`node tests/browser/e2e.mjs`）、`build`（`node scripts/build.mjs`）、`build:check`（`node scripts/build.mjs --check`，构建并重新校验 manifest 与安全扫描）、`preview`。
-  - `.sop/config.json`：L1 运行 `node --check` 全源文件语法检查与 `node scripts/build.mjs --check`；L2 运行 `node --test tests/*.test.mjs`；L3 运行 `node tests/browser/e2e.mjs`。
-  - CI：工作流模板归档于 `docs/workflows/ci.yml`（push/PR：setup-node 22、`solo-sop` 不可用则直接运行 npm 脚本，执行 L1/L2/L3 与 build:check）；`docs/workflows/deploy-pages.yml`（main push 或手动触发：build → 校验 manifest SHA-256 → upload-pages-artifact → deploy-pages）；仓库内不保留 `.github/workflows/`，拥有 `workflow` 权限的仓库/Fork 复制到 `.github/workflows/` 即可启用。
-- **Consequences**：本地与 CI 使用同一套脚本；`dist/` 是可校验、可回滚的发布单元。
+### schema_definition
 
-## 安全与权限设计（security_and_permission_model）
-- 本轮为静态前端 + 本地预览服务，无服务端会话；企业治理区为**只读展示**：`DEPLOY_MODE=local`（仅 `127.0.0.1` + 合成样例）与 `DEPLOY_MODE=enterprise`（启动期锁定 OIDC + 受控 Break-glass）以只读卡片呈现，**不渲染任何关闭/降级 OIDC 或切换部署模式的按钮/开关**。
-- 角色标注（`Org Admin` / `Project Maintainer` / `Engineer` / `Viewer`）仅用于治理区权限说明；人工保留清理入口在 UI 上标注仅 `Org Admin` 可用，并以“确认勾选 + 输入确认短语”双重确认，模拟写入审计日志列表。
-- 预览服务仅监听 `127.0.0.1` 且只提供 `web/src` 静态文件；构建扫描阻断本机路径与凭据；前端不读取任何真实凭据。
+- 事件与协议元数据白名单契约由 `web/src/core/schema.mjs` 与 `web/src/core/redaction.mjs` 定义，保持原样；新版工作台 `buildTraceRawMeta(run, span)` 仅投影 `trace_id / span_id / parent_span_id / host / protocol / kind / name / start_offset_ms / duration_ms / status / error_code / model / tokens_in / tokens_out / output_bytes / content_policy / unparsed_meta` 共 17 个元数据字段，`content_policy` 固定为 `metadata-only`。
+- `web/src/data.mjs` 新版数据集（`PROJECTS / ASSET_INVENTORY / SDK_SNIPPETS / REDACTION_PRESETS`）与 `web/src/data-legacy.mjs` 兼容数据集（`DATASET / PRICING_TABLE / DATASET_VERSION / SDK_GUIDES`）结构各自稳定，同一模块内并存且无字段名冲突；`scripts/build.mjs` 以 `web/src` 为唯一构建源递归复制并生成 SHA-256 manifest。
 
-## 幂等与审计轨迹（idempotency_and_audit_trail）
-- 核心纯函数幂等：`parseEvent`、`redactUnknown`、`runDiagnostics`、`buildTraceTree`、`filterRuns`、`summarizeMetrics`、`computeCost`、`summarizeEvalSamples` 对相同输入返回深度相等结果且不修改入参（`tests/*.test.mjs` 以 `Object.freeze`/深比较验证）。
-- 静音状态以去重 Set 持久化到 `localStorage`，重复静音同一诊断条目不产生重复记录；「一键恢复」整体清空。
-- 治理区人工清理、Egress 白名单变更、评测 `simulated` 运行均在页面内追加只读审计条目（含时间、操作者角色、动作、影响范围），不伪造真实后端审计 id。
+### migration_and_rollback_plan
 
-## 数据契约 Schema 定义（schema_definition）
-- `NormalizedEvent` 白名单字段：`schema_version`（`'1.0'`）、`trace_id`（32 位 hex）、`span_id`（16 位 hex）、`parent_span_id`（16 位 hex 或 `null`）、`source_type`（`host|otlp|collector`）、`adapter_name`、`adapter_version`、`started_at`（ISO-8601）、`duration_ms`（`>= 0` 数值）、`status`（`ok|warn|error`）、`kind`（`llm|tool|subagent|skill_load|error|unparsed_meta`）、`tool_name`、`model`、`tokens{in,out,cache_read,cache_write,reasoning}`、`payload_bytes`（`>= 0` 或 `null`）、`error_category`、`parse_error_code`、`unparsed_meta`、`cost_estimate`。
-- `unparsed_meta` 元信息条目仅允许六字段：`key_path / value_type / byte_size / location / parse_error_code / adapter_version`。
-- 数据集 Schema：`Dataset -> Project -> Run -> Span`，`Project` 附带 `pricing / assets / policies / evals`；所有字段在 `web/src/data.mjs` 中静态声明并由测试校验。
+- **数据迁移**：无数据库与持久化数据迁移；`data-legacy.mjs` 由 `main:web/src/data.mjs` 原样复制，保证 `static-source.mjs` 与 `source-contract.test.mjs` 零改动兼容。
+- **资源迁移**：`web/src/ui/*` 与 `tests/trace-ui.test.mjs` 删除；新增 `web/src/data-legacy.mjs`、`tests/workbench-ui.test.mjs`；`.sop/current/` 的 S1–S3 工件按新迭代重写。
+- **回滚路径**：特性分支为单一提交链，任一步骤异常可按提交粒度 `git revert`；整体回滚基准为 `main` `7c205bc`，或直接关闭 PR 并删除分支 `feat/merge-workbench-ui-v2`，不影响 `main` 与 `feat/workbench-ui-v2`。
 
-## 迁移与前向兼容及回滚计划（migration_and_rollback_plan）
-- 本轮无真实数据库迁移（migration）；`DATASET_VERSION` 与 `manifest.json.buildVersion` 提供数据/产物版本号，旧版 `web/src/data.mjs` 结构与 `NormalizedEvent` v1.0 契约保持兼容，新增字段均为可选并带默认值。
-- 若需要回退：在隔离分支 `feat/t2-guanwei-upgrade` 上 `git revert` 本轮提交或直接放弃分支；GitHub Pages 发布前先校验 `manifest.json`，回滚时重新构建上一版本 `dist/` 并发布即可，不影响 `main` 现有基线（commit `2981077`）。
-- `scripts/preview-server.mjs` 与 `scripts/build.mjs` 保留原有命令入口（`npm run preview`、`node scripts/preview-server.mjs --port`）向后兼容。
+### api_contract_and_error_handling
 
-## 接口契约与错误处理（api_contract_and_error_handling）
-- 浏览器侧数据源接口：`DataSource` 统一返回 Promise；查询失败时抛出/返回 `{ ok: false, error: { code, message } }` 信封，UI 捕获后渲染可读错误态而非白屏。
-- 核心函数统一返回判别联合或明确 `null`（缺价）；所有校验错误均携带 `code / field / message`，便于测试断言。
-- 本地预览服务：`GET|HEAD /` 返回 `index.html`；`GET|HEAD /<path>` 返回 `web/src` 下静态资源；`404` / `403` / `405` / `400` 返回纯文本错误，无堆栈、无绝对路径。
-- 构建脚本：错误输出到 stderr 并以非 0 退出；成功输出 JSON 摘要（文件数、总字节、manifest 路径）。
+- `preview-server.mjs` 契约保持：仅 `GET/HEAD`，其余方法返回 `405` 并带 `Allow: GET, HEAD` 与安全头；非法路径 `400`、穿越 `403`、不存在 `404`，错误响应不回显本机绝对路径；`/favicon.svg` 以 `image/svg+xml` 返回并携带 `nosniff`。
+- `src/sources/source-contract.mjs` 的 `DataSource` 契约、`local-http` 回环/超时/错误信封规则不变；`app.mjs` 内部事件绑定对缺失节点保持幂等，`updateRedactionSandbox()` 对非法 JSON 捕获后输出 `JSON 语法错误` 徽标并回退提示文本，`navigator.clipboard` 不可用时回退为 toast 提示。
+- `build.mjs --check` 对 manifest 缺失、SHA-256 不一致、字节数不一致、未入清单文件与缺少必需产物均以非 0 退出并输出结构化 JSON 摘要。
 
-## 超时与降级策略（timeout_and_fallback_strategy）
-- `createLocalHttpSource({ timeoutMs: 3000 })` 使用 `AbortController` 超时并在超时后返回 `{ code: 'TIMEOUT', message }` 错误信封；无依赖降级为内置只读样例提示。
-- 评测运行在静态演示模式固定展示 `simulated` 状态（约 900ms 过程反馈），不宣称真实执行通过；安全边界确认窗明确“零 DB 凭证受限容器 / 纯断网 vs 独立出口代理白名单 / CPU/内存/超时配额”。
-- 空态与缺失数据：空数据集展示“演示空态 / 首次上手”；缺失价目模型展示“未定价”；缺失关联 Span 的断言展示“无关联 Span 证据”。
+### timeout_and_fallback_strategy
 
-## 并发与锁定策略（concurrency_and_locking_strategy）
-- 前端状态为单线程事件循环，所有写操作（静音、主题、评测模拟运行）通过单一 `dispatch`/状态对象变更并同步持久化；评测模拟运行期间按钮置为 `aria-busy` 禁用，避免重复触发。
-- 构建/预览服务：`preview-server` 每个请求独立处理，流错误局部捕获；`build.mjs` 单进程同步写 `dist/`，先用临时目录生成再原子替换，避免半成品产物。
-- 核心纯函数无共享可变状态，可安全并行导入于 Node 测试与浏览器。
+- 预览服务沿用 `clientError` 400 处理与流错误降级（响应头已发送时销毁连接，未发送时返回 500），服务进程不因单请求异常退出。
+- `app.mjs` 瀑布流回放使用 `requestAnimationFrame`，`stopReplay()` 在切换视图、切换项目、收起抽屉与拖拽进度时取消动画帧并复位进度；`evalRunning` 防止重复启动受限容器回归演示；脱敏沙盒输入解析失败时回退为错误徽标而非抛错中断页面。
+- 测试与门禁全部本地离线执行，不依赖任何外部网络服务；本机 Chrome 不可用时 E2E 以明确错误信息失败退出。
 
-## 隐私脱敏与加密边界（pii_redaction_and_encryption）
-- 所有进入 `safe` 的数据经过 allowlist 白名单裁剪；未知字段仅保留六字段元信息，原值 0 出现；Dry-Run 实时调用 `redactUnknown()` 展示对照。
-- 合成数据与测试夹具不含真实 PII、真实手机号、真实凭据；构建安全扫描阻断凭据模式与本机绝对路径。
-- 加密落盘、密钥管理与正文采集开关不在本轮范围（Out of Scope）；浏览器仅使用 `localStorage` 存储非敏感 UI 偏好（主题、静音诊断 ID、演示空态标记）。
+### pii_redaction_and_encryption
 
-## XSS / CSP 安全设计
-- 所有动态文本经 `escapeHtml()` 或 `textContent` 写入；属性值经 `escapeAttr()`；URL 仅允许相对路径或 `#`，不渲染 `javascript:` 协议。
-- 移除 `showModal(html)` 原始 HTML 拼接：弹窗通过受控 DOM 构建器 `openModal(node)` 渲染，按钮绑定通过 `addEventListener`。
-- 严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`，由 `preview-server.mjs` 响应头下发；HTML 无内联 `<script>`/`<style>`/`on*` 属性；`tests/trace-ui.test.mjs` 与 E2E 校验 0 违规。
-- SVG 数值只接受受控范围（0–100 百分比）与白名单颜色 token；图表数据经数值校验。
+- 新版工作台数据全部为 100% 合成脱敏样例，无真实日志、源码、凭据、内网域名或本机路径；`REDACTION_PRESETS` 中的提示词/源码/未知字段值仅用于演示本机拦截，不进入任何网络请求。
+- `redactPayloadObject(obj)` 仅保留白名单元数据键（`span_id / trace_id / host / model / tool_name / duration_ms / tokens_in / tokens_out / status / error_code`）并附加 `content_policy: 'metadata-only'`；敏感正文键（`prompt / source_code / tool_output / gen_ai.prompt / gen_ai.completion / system_instructions / completion`）仅记录键名与字节数；未知字段降级为 `unparsed_meta`（仅 `key_path / value_type / byte_size`）。
+- 构建产物安全扫描（`SECURITY_SCAN_RULES`）与差分审计（`solo-sop diff-audit`）对绝对路径、凭据样式、原始提示词泄露标记、外链 CDN、内联跳过标记进行拦截；仓库禁用真实密钥与患者/企业数据。
 
 ## Rollback Strategy（回滚策略）
-- 代码回滚：本轮全部改动位于独立 Worktree 分支 `feat/t2-guanwei-upgrade`；如需回退，可 `git revert` 对应 TASK 提交或删除分支，`main` 基线 `2981077` 保持不动。
-- 产物回滚：`dist/manifest.json` 记录每个文件 SHA-256 与 `buildVersion`；GitHub Pages 发布工作流在部署前重新校验 manifest，异常时终止发布；回滚即用上一版本源码重新构建发布。
-- 配置回滚：`.sop/config.json`、`package.json`、`docs/workflows/*` 均可随提交整体回退；不影响现有 `main` 上的仓库协议与架构文档。
-- 数据回滚：合成数据集为静态文件，无持久化迁移；浏览器 `localStorage` 仅存 UI 偏好，可在设置中清除或忽略。
+
+- 代码层：分支 `feat/merge-workbench-ui-v2` 按 TASK 提交，可按 commit 逐个 `git revert`；如需整体回退，直接放弃该分支并以 `main` `7c205bc` 为准，原工作树 `feat/workbench-ui-v2`（`b4ec7fa`）与远端 `gh-pages`（`8007374`）不受影响。
+- 数据层：无持久化数据变更；`data-legacy.mjs` 可随时删除并恢复 `static-source.mjs` 指向原 `data.mjs`，无迁移不可逆风险。
+- 发布层：本轮不合并 PR、不发布 `gh-pages`；线上版本切换由后续 PR 合并与 Pages 发布流程单独控制，可回退到上一部署提交 `8007374` 或 `1c6c436`。
