@@ -1,1022 +1,1339 @@
-import { PROJECTS, ASSET_INVENTORY, PRICING_ROWS } from './data.mjs';
+import { PROJECTS, ASSET_INVENTORY, SDK_SNIPPETS, REDACTION_PRESETS } from './data.mjs';
 
-const USD_RATE = 7.2;
+const ALLOWED_META_KEYS = new Set([
+  'span_id',
+  'trace_id',
+  'host',
+  'model',
+  'tool_name',
+  'duration_ms',
+  'tokens_in',
+  'tokens_out',
+  'status',
+  'error_code'
+]);
+
+const SENSITIVE_CONTENT_KEYS = new Set([
+  'prompt',
+  'source_code',
+  'tool_output',
+  'gen_ai.prompt',
+  'gen_ai.completion',
+  'system_instructions',
+  'completion'
+]);
 
 const state = {
+  view: 'traces',
   projectId: 'code-copilot',
-  view: 'overview', // 'overview' | 'debugger' | 'evals' | 'connect'
-  range: 'today', // 'today' | '7d' | '30d'
-  currency: 'CNY',
   theme: 'light',
-  runStatusFilter: 'all',
-  runHostFilter: 'all',
-  runQuery: '',
+  searchQuery: '',
+  statusFilter: 'all',
+  clusterFilter: null,
+  drawerOpen: true,
+  drawerMaximized: false,
   selectedRunId: 'run_pay_lock_01',
-  selectedSpanId: 'sp_05',
-  showAllSteps: false,
-  inspectorTab: 'summary', // 'summary' | 'compare' | 'protocol'
-  expandedEvalId: 'case_01',
-  sdkTab: 'claude',
-  mutedClusters: new Set()
+  selectedSpanId: 'sp_07',
+  spanMode: 'tree', // 'tree' | 'waterfall'
+  spanSearch: '',
+  inspectorTab: 'summary', // 'summary' | 'privacy' | 'raw'
+  replayPlaying: false,
+  replaySpeed: 2,
+  replayProgress: 1, // 0..1
+  replayRafId: null,
+  replayLastTs: 0,
+  liveCounter: 0,
+  freshRunId: null,
+  selectedEvalCaseId: 'case_01',
+  evalRunning: false,
+  evalProgressMap: {},
+  sdkTab: 'cli'
 };
 
-function esc(v) {
-  return String(v ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const $ = (id) => document.getElementById(id);
 
 function getProject() {
-  return PROJECTS[state.projectId] || PROJECTS['code-copilot'];
+  return PROJECTS[state.projectId];
 }
 
-function fmtMoney(cny) {
-  const val = state.currency === 'USD' ? cny / USD_RATE : cny;
-  const sym = state.currency === 'USD' ? '$' : '¥';
-  if (val >= 10) return `${sym}${val.toFixed(1)}`;
-  return `${sym}${val.toFixed(2)}`;
+function getFilteredRuns() {
+  const proj = getProject();
+  const q = state.searchQuery.trim().toLowerCase();
+  return proj.runs.filter((run) => {
+    if (state.statusFilter === 'issue' && run.status === 'ok') return false;
+    if (state.statusFilter === 'ok' && run.status !== 'ok') return false;
+    if (state.clusterFilter && run.clusterId !== state.clusterFilter) return false;
+    if (!q) return true;
+    const hay = `${run.title} ${run.host} ${run.model} ${run.issueTag} ${run.traceShortId} ${run.protocol}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function getSelectedRun() {
+  const proj = getProject();
+  return proj.runs.find((r) => r.id === state.selectedRunId) || proj.runs[0] || null;
+}
+
+function getDefaultSpanForRun(run) {
+  if (!run || !run.spans.length) return null;
+  return run.spans.find((s) => s.isEvidence) || run.spans.find((s) => s.status !== 'ok') || run.spans[0];
+}
+
+function getSelectedSpan(run) {
+  if (!run) return null;
+  return run.spans.find((s) => s.id === state.selectedSpanId) || getDefaultSpanForRun(run);
 }
 
 function fmtMs(ms) {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms}ms`;
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${Math.round(ms)}ms`;
 }
 
-function fmtNum(n) {
-  return Number(n || 0).toLocaleString('zh-CN');
+function fmtTokens(n) {
+  if (!n) return '0';
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
 }
 
-function toast(msg) {
-  const el = document.getElementById('toast');
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function showToast(msg) {
+  const region = $('toastRegion');
+  const el = document.createElement('div');
+  el.className = 'toast';
   el.textContent = msg;
-  el.classList.remove('hidden');
-  clearTimeout(window.__gwToast);
-  window.__gwToast = setTimeout(() => el.classList.add('hidden'), 2400);
+  region.appendChild(el);
+  window.setTimeout(() => {
+    el.remove();
+  }, 2600);
 }
 
-function closeDrawer() {
-  document.getElementById('sidebar').classList.remove('open');
-  document.getElementById('drawerScrim').classList.add('hidden');
+/* ---------- Project & Navigation ---------- */
+function renderProjectSelect() {
+  const sel = $('projectSelect');
+  sel.innerHTML = Object.values(PROJECTS)
+    .map((p) => `<option value="${p.id}" ${p.id === state.projectId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`)
+    .join('');
 }
 
-function renderSparkline(values, strokeColor) {
-  const max = Math.max(...values);
-  const min = Math.min(...values);
-  const span = max - min || 1;
-  const pts = values
-    .map((v, i) => {
-      const x = (i / Math.max(1, values.length - 1)) * 68 + 2;
-      const y = 23 - ((v - min) / span) * 18;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
+function setView(viewName) {
+  state.view = viewName;
+  stopReplay();
+  const labels = { traces: '追踪与排障', evals: '回归评测', ingest: '接入与脱敏' };
+  $('currentViewLabel').textContent = labels[viewName] || '';
+
+  document.querySelectorAll('.rail-btn[data-view]').forEach((btn) => {
+    const active = btn.dataset.view === viewName;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  ['traces', 'evals', 'ingest'].forEach((v) => {
+    const panel = $(`view-${v}`);
+    panel.hidden = v !== viewName;
+    panel.classList.toggle('is-active', v === viewName);
+  });
+
+  if (viewName === 'traces') renderTracesView();
+  if (viewName === 'evals') renderEvalsView();
+  if (viewName === 'ingest') renderIngestView();
+}
+
+function switchProject(projectId) {
+  state.projectId = projectId;
+  state.clusterFilter = null;
+  state.statusFilter = 'all';
+  state.searchQuery = '';
+  $('searchInput').value = '';
+  const proj = getProject();
+  const firstRun = proj.runs[0];
+  state.selectedRunId = firstRun ? firstRun.id : null;
+  const defSpan = getDefaultSpanForRun(firstRun);
+  state.selectedSpanId = defSpan ? defSpan.id : null;
+  state.selectedEvalCaseId = proj.evals.cases[0]?.id || null;
+  stopReplay();
+  state.replayProgress = 1;
+  renderAll();
+}
+
+/* ---------- VIEW 1: TRACES MASTER-DETAIL ---------- */
+function syncDrawerLayoutClasses() {
+  const wb = $('tracesWorkbench');
+  const isMobile = window.matchMedia('(max-width: 820px)').matches;
+  wb.classList.toggle('is-drawer-open', state.drawerOpen);
+  wb.classList.toggle('is-drawer-maximized', !isMobile && state.drawerOpen && state.drawerMaximized);
+}
+
+function renderClusterStrip() {
+  const proj = getProject();
+  const container = $('clusterStrip');
+  const pills = [
+    `<button class="cluster-chip ${state.clusterFilter === null ? 'is-active' : ''}" data-cluster="" type="button">全部聚簇 <span class="cluster-count">${proj.runs.length}</span></button>`
+  ];
+
+  proj.clusters.forEach((clu) => {
+    const dotClass = clu.severity === 'danger' ? 'dot-error' : 'dot-warn';
+    const active = state.clusterFilter === clu.id ? 'is-active' : '';
+    pills.push(
+      `<button class="cluster-chip ${active}" data-cluster="${clu.id}" type="button" title="${escapeHtml(clu.title)}">
+        <span class="status-dot ${dotClass}"></span>
+        <span>${escapeHtml(clu.shortLabel)}</span>
+        <span class="cluster-count">${clu.affectedRuns}次</span>
+      </button>`
+    );
+  });
+
+  container.innerHTML = pills.join('');
+}
+
+function renderTracesTable() {
+  const runs = getFilteredRuns();
+  const tbody = $('tracesTableBody');
+
+  if (!runs.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">当前筛选条件下没有匹配的追踪记录。</td></tr>`;
+    $('traceCountText').textContent = '共 0 条匹配记录';
+    return;
+  }
+
+  tbody.innerHTML = runs
+    .map((run) => {
+      const selected = run.id === state.selectedRunId && state.drawerOpen ? 'is-selected' : '';
+      const fresh = run.id === state.freshRunId ? 'is-fresh' : '';
+      const dotClass = run.status === 'error' ? 'dot-error' : run.status === 'warn' ? 'dot-warn' : 'dot-ok';
+      const diagBadgeClass =
+        run.status === 'error' ? 'badge-danger' : run.status === 'warn' ? 'badge-warn' : 'badge-ok';
+
+      return `<tr class="trace-row ${selected} ${fresh}" data-run-id="${run.id}">
+        <td>
+          <div class="trace-cell-main">
+            <div class="trace-cell-title">
+              <span class="status-dot ${dotClass}" aria-hidden="true"></span>
+              <span>${escapeHtml(run.title)}</span>
+            </div>
+            <div class="trace-cell-meta">
+              <span class="host-tag">${escapeHtml(run.host)}</span>
+              <span class="trace-model-name">${escapeHtml(run.model)}</span>
+              ${run.hasUnparsedMeta ? '<span class="badge badge-teal">已脱敏</span>' : ''}
+            </div>
+          </div>
+        </td>
+        <td><span class="badge ${diagBadgeClass}">${escapeHtml(run.issueTag)}</span></td>
+        <td class="col-num">${fmtMs(run.durationMs)}</td>
+        <td class="col-num col-hide-narrow">${fmtTokens(run.tokens)}</td>
+        <td class="col-num col-hide-narrow">¥${run.costCny.toFixed(2)}</td>
+        <td class="col-time col-hide-narrow">${escapeHtml(run.relativeTime)}</td>
+      </tr>`;
     })
-    .join(' ');
-  return `<svg class="sparkline" viewBox="0 0 72 26" fill="none" aria-hidden="true">
-    <polyline points="${pts}" stroke="${strokeColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>`;
+    .join('');
+
+  $('traceCountText').textContent = `显示 ${runs.length} / ${getProject().runs.length} 条合成追踪`;
 }
 
-function updateChrome() {
-  document.documentElement.setAttribute('data-theme', state.theme);
-  document.getElementById('currencyBtn').textContent = state.currency === 'CNY' ? '人民币 ¥' : '美元 $';
-  document.getElementById('themeBtn').textContent = state.theme === 'light' ? '暗夜' : '浅色';
-  document.getElementById('projectSelect').value = state.projectId;
+function renderTraceDrawer() {
+  syncDrawerLayoutClasses();
+  if (!state.drawerOpen) return;
 
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.view === state.view);
-  });
+  const run = getSelectedRun();
+  if (!run) return;
+  const span = getSelectedSpan(run);
+  if (span) state.selectedSpanId = span.id;
+
+  $('drawerTitle').textContent = run.title;
+  $('drawerTraceId').textContent = run.traceShortId;
 
   const proj = getProject();
-  const activeClusters = proj.clusters.filter((c) => !state.mutedClusters.has(c.id));
-  const pill = document.getElementById('navIssueCount');
-  pill.textContent = String(activeClusters.length);
-  pill.classList.toggle('hidden', activeClusters.length === 0);
+  const alreadyInEval = proj.evals.cases.some((c) => c.sourceRunId === run.id);
+  const addBtn = $('addEvalBtn');
+  addBtn.textContent = alreadyInEval ? '已在回归集中' : '+ 加入回归集';
+  addBtn.disabled = false;
+
+  // Compact Arize Phoenix style summary strip
+  const durRatio = run.baselineCompare
+    ? Math.round(((run.durationMs - run.baselineCompare.avgDurationMs) / run.baselineCompare.avgDurationMs) * 100)
+    : 0;
+  const durDeltaHtml =
+    durRatio > 15
+      ? `<span class="s-delta is-bad">+${durRatio}% 基线</span>`
+      : durRatio < -10
+      ? `<span class="s-delta is-good">${durRatio}% 基线</span>`
+      : `<span class="s-delta">贴近基线</span>`;
+
+  const statusText = run.status === 'error' ? '异常中断' : run.status === 'warn' ? '存在瓶颈' : '正常完成';
+  const statusDot = run.status === 'error' ? 'dot-error' : run.status === 'warn' ? 'dot-warn' : 'dot-ok';
+
+  $('drawerSummaryBar').innerHTML = `
+    <div class="summary-metrics">
+      <div class="s-metric">
+        <span class="s-label">状态</span>
+        <span class="s-val"><span class="status-dot ${statusDot}"></span>${statusText}</span>
+      </div>
+      <div class="s-metric">
+        <span class="s-label">总耗时</span>
+        <span class="s-val">${fmtMs(run.durationMs)} ${durDeltaHtml}</span>
+      </div>
+      <div class="s-metric">
+        <span class="s-label">Token</span>
+        <span class="s-val">${run.tokens.toLocaleString()}</span>
+      </div>
+      <div class="s-metric">
+        <span class="s-label">估算费用</span>
+        <span class="s-val">¥${run.costCny.toFixed(2)}</span>
+      </div>
+      <div class="s-metric">
+        <span class="s-label">接入协议</span>
+        <span class="s-val mono" style="font-weight:500;font-size:11.5px;">${escapeHtml(run.protocol)}</span>
+      </div>
+    </div>
+    <div class="summary-evals">
+      ${(run.evalBadges || [])
+        .map(
+          (b) =>
+            `<span class="badge ${b.pass ? 'badge-ok' : 'badge-danger'}">${escapeHtml(b.name)} ${escapeHtml(b.score)}</span>`
+        )
+        .join('')}
+    </div>
+  `;
+
+  // Sync segmented buttons & replay controls
+  document.querySelectorAll('.seg-btn[data-span-mode]').forEach((btn) => {
+    const active = btn.dataset.spanMode === state.spanMode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  $('replayStrip').hidden = state.spanMode !== 'waterfall';
+  if (state.spanMode === 'waterfall') {
+    $('replayScrubInput').value = String(Math.round(state.replayProgress * 1000));
+    $('replayTimeText').textContent = fmtMs(run.durationMs * state.replayProgress);
+    $('replayPlayBtn').textContent = state.replayPlaying ? '暂停' : '播放';
+    $('replaySpeedBtn').textContent = `${state.replaySpeed}x`;
+  }
+
+  renderSpanList(run);
+  renderSpanInspector(run, span);
 }
 
-/* ==================== VIEW 1: OVERVIEW (运行与异常) ==================== */
-function renderOverview() {
-  const proj = getProject();
-  const mult = state.range === 'today' ? 1 : state.range === '7d' ? 6.4 : 24.8;
-  const k = proj.kpis;
-  const activeClusters = proj.clusters.filter((c) => !state.mutedClusters.has(c.id));
+function renderSpanList(run) {
+  const container = $('spanTreeContainer');
+  const q = state.spanSearch.trim().toLowerCase();
+  const spans = run.spans.filter((s) => !q || `${s.name} ${s.kind} ${s.errorCode || ''}`.toLowerCase().includes(q));
 
-  const hosts = [...new Set(proj.runs.map((r) => r.host))];
-  const filteredRuns = proj.runs.filter((r) => {
-    if (state.runStatusFilter !== 'all' && r.status !== state.runStatusFilter) return false;
-    if (state.runHostFilter !== 'all' && r.host !== state.runHostFilter) return false;
-    if (state.runQuery && !r.title.toLowerCase().includes(state.runQuery.toLowerCase()) && !r.host.toLowerCase().includes(state.runQuery.toLowerCase())) {
-      return false;
-    }
-    return true;
+  if (!spans.length) {
+    container.innerHTML = `<div class="empty-state">未找到匹配节点</div>`;
+    return;
+  }
+
+  if (state.spanMode === 'tree') {
+    container.innerHTML = spans
+      .map((sp) => {
+        const selected = sp.id === state.selectedSpanId ? 'is-selected' : '';
+        const evidence = sp.isEvidence ? 'is-evidence' : '';
+        const indent = sp.depth * 16;
+        const kindLabel = sp.kind === 'llm' ? 'LLM' : sp.kind === 'subagent' ? 'AGENT' : 'TOOL';
+        const kindClass = `kind-${sp.kind}`;
+        const tokenPart =
+          sp.tokensIn != null ? `<span>${fmtTokens(sp.tokensIn)} → ${fmtTokens(sp.tokensOut)} tok</span>` : '';
+        const bytesPart =
+          sp.outputBytes != null ? `<span>返回 ${(sp.outputBytes / 1024).toFixed(1)} KB</span>` : '';
+        const errPart = sp.errorCode ? `<span class="badge badge-danger">× ${escapeHtml(sp.errorCode)}</span>` : '';
+        const unparsedPart = sp.unparsedMeta ? `<span class="badge badge-teal">unparsed_meta</span>` : '';
+
+        return `<div class="span-node ${selected} ${evidence}" data-span-id="${sp.id}" style="margin-left:${indent}px">
+          <div class="span-node-top">
+            <div class="span-name-wrap">
+              <span class="kind-tag ${kindClass}">${kindLabel}</span>
+              <span class="span-name" title="${escapeHtml(sp.name)}">${escapeHtml(sp.name)}</span>
+            </div>
+            <span class="span-dur">${fmtMs(sp.durationMs)}</span>
+          </div>
+          <div class="span-node-meta">
+            ${tokenPart}
+            ${bytesPart}
+            ${sp.costCny ? `<span>¥${sp.costCny.toFixed(2)}</span>` : ''}
+            ${errPart}
+            ${unparsedPart}
+          </div>
+        </div>`;
+      })
+      .join('');
+    return;
+  }
+
+  // Waterfall Mode with Mathematically Aligned Playhead
+  const total = Math.max(run.durationMs, 1);
+  const currentMs = total * state.replayProgress;
+
+  const rowsHtml = spans
+    .map((sp) => {
+      const leftPct = Math.min(98, (sp.startMs / total) * 100);
+      const widthPct = Math.max(2, Math.min(100 - leftPct, (sp.durationMs / total) * 100));
+      const barClass =
+        sp.status === 'error'
+          ? 'bar-error'
+          : sp.status === 'warn'
+          ? 'bar-warn'
+          : sp.kind === 'subagent'
+          ? 'bar-subagent'
+          : sp.kind === 'tool'
+          ? 'bar-tool'
+          : '';
+      const selected = sp.id === state.selectedSpanId ? 'is-selected' : '';
+      const isFuture = sp.startMs > currentMs ? 'is-future' : '';
+
+      return `<div class="wf-row ${selected} ${isFuture}" data-span-id="${sp.id}" data-start-ms="${sp.startMs}">
+        <div class="wf-label" title="${escapeHtml(sp.name)}">${escapeHtml(sp.name)}</div>
+        <div class="wf-track">
+          <div class="wf-bar ${barClass}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"></div>
+          <span class="wf-bar-time">${fmtMs(sp.durationMs)}</span>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  container.innerHTML = `
+    <div class="wf-wrap">
+      <div class="wf-ruler">
+        <span>节点</span>
+        <div class="wf-ticks" id="wfTicksRef">
+          <span>0s</span>
+          <span>${fmtMs(total * 0.25)}</span>
+          <span>${fmtMs(total * 0.5)}</span>
+          <span>${fmtMs(total * 0.75)}</span>
+          <span>${fmtMs(total)}</span>
+        </div>
+      </div>
+      <div class="wf-rows" id="wfRowsContainer">
+        <div class="wf-playhead" id="wfPlayhead"></div>
+        ${rowsHtml}
+      </div>
+    </div>
+  `;
+
+  positionPlayhead();
+  requestAnimationFrame(positionPlayhead);
+}
+
+function updateWaterfallReplayDom(run) {
+  const total = Math.max(run.durationMs, 1);
+  const currentMs = total * state.replayProgress;
+  const rows = $('wfRowsContainer');
+  if (!rows) {
+    renderSpanList(run);
+    return;
+  }
+  rows.querySelectorAll('.wf-row').forEach((row) => {
+    const startMs = Number(row.dataset.startMs || 0);
+    row.classList.toggle('is-future', startMs > currentMs);
+  });
+  positionPlayhead();
+}
+
+function positionPlayhead() {
+  const ticks = $('wfTicksRef');
+  const rows = $('wfRowsContainer');
+  const head = $('wfPlayhead');
+  if (!ticks || !rows || !head) return;
+  const rowsRect = rows.getBoundingClientRect();
+  const ticksRect = ticks.getBoundingClientRect();
+  const leftOffset = ticksRect.left - rowsRect.left;
+  const x = leftOffset + ticksRect.width * state.replayProgress;
+  head.style.left = `${x.toFixed(1)}px`;
+}
+
+function renderSpanInspector(run, span) {
+  if (!span) return;
+  const proj = getProject();
+  const cluster = run.clusterId ? proj.clusters.find((c) => c.id === run.clusterId) : null;
+
+  const statusBadge =
+    span.status === 'error'
+      ? `<span class="badge badge-danger">报错 · ${escapeHtml(span.errorCode || 'ERROR')}</span>`
+      : span.status === 'warn'
+      ? `<span class="badge badge-warn">性能 / 体积告警</span>`
+      : `<span class="badge badge-ok">正常</span>`;
+
+  $('inspectorHeader').innerHTML = `
+    <div class="insp-title-row">
+      <h2 class="insp-title">${escapeHtml(span.name)}</h2>
+      ${statusBadge}
+    </div>
+    <div class="insp-meta-row">
+      <span class="mono">${escapeHtml(span.id)}</span>
+      <span>起止 ${fmtMs(span.startMs)} → ${fmtMs(span.startMs + span.durationMs)}</span>
+      <span>耗时 ${fmtMs(span.durationMs)}</span>
+      ${span.model ? `<span>模型 ${escapeHtml(span.model)}</span>` : ''}
+    </div>
+  `;
+
+  document.querySelectorAll('.insp-tab[data-insp-tab]').forEach((btn) => {
+    const active = btn.dataset.inspTab === state.inspectorTab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
   });
 
-  const clusterRows =
-    activeClusters.length === 0
-      ? `<div style="padding:28px;text-align:center;color:var(--ink-muted);">当前时间窗口内无待处理的高频异常归因。</div>`
-      : activeClusters
-          .map(
-            (c) => `
-          <div class="cluster-row" data-open-run="${esc(c.representativeRunId)}">
-            <div>
-              <div class="cluster-title-line">
-                <span class="status-dot ${c.severity}"></span>
-                <span class="cluster-title">${esc(c.title)}</span>
-                <span class="tag ${c.severity === 'danger' ? 'tag-danger' : 'tag-warn'}">${esc(c.evidenceKind)}</span>
-              </div>
-              <p class="cluster-hint">${esc(c.hint)}</p>
-              <div class="cluster-stats">
-                <span>影响 <strong>${Math.round(c.affectedRuns * mult)}</strong> 次运行</span>
-                <span>累计疑似浪费 <strong>${fmtMoney(c.wastedCostCny * mult)}</strong></span>
-                <span>规则 <code>${esc(c.ruleId)}</code></span>
-              </div>
-            </div>
-            <div class="cluster-actions">
-              <button class="btn btn-primary btn-sm" data-open-run="${esc(c.representativeRunId)}">排查现场</button>
-              <button class="btn btn-sm" data-create-eval-cluster="${esc(c.id)}">转为回归</button>
-              <button class="btn btn-ghost btn-sm" data-mute-cluster="${esc(c.id)}">忽略</button>
-            </div>
-          </div>`
-          )
-          .join('');
+  const body = $('spanDetailBody');
 
-  const runRows =
-    filteredRuns.length === 0
-      ? `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:28px;">没有符合条件的运行记录</td></tr>`
-      : filteredRuns
-          .map(
-            (r) => `
-          <tr data-open-run="${esc(r.id)}">
-            <td>
-              <div class="run-title-cell">
-                <span class="status-dot ${r.status === 'error' ? 'danger' : r.status === 'warn' ? 'warn' : 'ok'}"></span>
-                <span>${esc(r.title)}</span>
-              </div>
-              <div class="run-sub-cell">${esc(r.model)} · ${r.spans.length} 个步骤${r.hasUnparsedMeta ? ' · 含已脱敏未知字段' : ''}</div>
-            </td>
-            <td><span class="tag tag-neutral">${esc(r.host)}</span></td>
-            <td>
-              <span class="tag ${r.status === 'error' ? 'tag-danger' : r.status === 'warn' ? 'tag-warn' : 'tag-ok'}">${esc(r.issueTag)}</span>
-            </td>
-            <td class="mono-cell">${fmtMs(r.durationMs)}</td>
-            <td class="mono-cell">${fmtNum(r.tokens)} / ${fmtMoney(r.costCny)}</td>
-            <td class="mono-cell" style="text-align:right;">${esc(r.startedAt)}</td>
-          </tr>`
-          )
-          .join('');
-
-  return `
-    <div class="page-scroll">
-      <div class="container">
-        <div class="page-head">
-          <div>
-            <h1 class="page-title">运行与异常排查</h1>
-            <p class="page-desc">${esc(proj.name)}，${proj.collectorsOnline} 台采集器在线，默认不上送提示词与源码正文</p>
+  if (state.inspectorTab === 'summary') {
+    const evidenceSpans = run.spans.filter((s) => s.isEvidence);
+    const clusterCard = cluster
+      ? `<div class="info-card ${cluster.severity === 'danger' ? 'info-card-danger' : 'info-card-warn'}">
+          <div class="info-card-head">
+            <span>自动诊断 · ${escapeHtml(cluster.ruleId)}</span>
+            <span class="badge ${cluster.severity === 'danger' ? 'badge-danger' : 'badge-warn'}">${escapeHtml(cluster.evidenceKind)}</span>
           </div>
-          <div class="head-actions">
-            <div class="seg" role="group" aria-label="时间窗口">
-              <button class="${state.range === 'today' ? 'active' : ''}" data-range="today">今天</button>
-              <button class="${state.range === '7d' ? 'active' : ''}" data-range="7d">近 7 天</button>
-              <button class="${state.range === '30d' ? 'active' : ''}" data-range="30d">近 30 天</button>
+          <div class="info-card-body">
+            <p><strong>${escapeHtml(cluster.title)}</strong></p>
+            <p>${escapeHtml(cluster.hint)}</p>
+            ${
+              evidenceSpans.length
+                ? `<div class="evidence-jump-row">
+                    ${evidenceSpans
+                      .map(
+                        (es) =>
+                          `<button class="btn-secondary btn-xs" data-jump-span="${es.id}" type="button">定位证据：${escapeHtml(es.name)}</button>`
+                      )
+                      .join('')}
+                  </div>`
+                : ''
+            }
+          </div>
+        </div>`
+      : '';
+
+    body.innerHTML = `
+      ${clusterCard}
+      <div class="info-card">
+        <div class="info-card-head">
+          <span>当前步骤发生了什么（人话摘要）</span>
+          <span class="badge badge-teal">默认无正文</span>
+        </div>
+        <div class="info-card-body">
+          <p>${escapeHtml(span.summary)}</p>
+          <div class="kv-grid" style="margin-top:10px;">
+            <div class="kv-item">
+              <span class="kv-k">节点类型</span>
+              <span class="kv-v">${span.kind.toUpperCase()}</span>
             </div>
-            <button class="btn btn-sm" data-go-view="connect">接入采集器</button>
+            <div class="kv-item">
+              <span class="kv-k">持续耗时</span>
+              <span class="kv-v">${fmtMs(span.durationMs)}</span>
+            </div>
+            ${
+              span.tokensIn != null
+                ? `<div class="kv-item">
+                    <span class="kv-k">输入 / 输出 Token</span>
+                    <span class="kv-v">${span.tokensIn.toLocaleString()} / ${span.tokensOut.toLocaleString()}</span>
+                  </div>`
+                : ''
+            }
+            ${
+              span.outputBytes != null
+                ? `<div class="kv-item">
+                    <span class="kv-k">返回体大小（未落库原文）</span>
+                    <span class="kv-v">${(span.outputBytes / 1024).toFixed(1)} KB</span>
+                  </div>`
+                : ''
+            }
           </div>
         </div>
+      </div>
 
-        <!-- 4-Cell Clean KPI Strip with Subtle Sparklines -->
-        <section class="kpi-strip" aria-label="核心运行指标">
-          <div class="kpi-cell">
-            <div class="kpi-top"><span>运行总数</span><span>活跃</span></div>
-            <div class="kpi-bottom">
-              <div>
-                <div class="kpi-num">${fmtNum(Math.round(k.runs * mult))}</div>
-                <div class="kpi-note">覆盖 4 类宿主与协议</div>
+      ${
+        span.unparsedMeta
+          ? `<div class="info-card info-card-teal">
+              <div class="info-card-head">
+                <span>检测到宿主新增未知字段 · 已阻断原值落库</span>
+                <span class="badge badge-teal">unparsed_meta</span>
               </div>
-              ${renderSparkline(k.runsTrend, 'var(--primary)')}
-            </div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-top"><span>任务成功率</span><span style="color:var(--danger);">${Math.round(k.errorRuns * mult)} 次异常</span></div>
-            <div class="kpi-bottom">
-              <div>
-                <div class="kpi-num">${k.successRate}%</div>
-                <div class="kpi-note">自动聚类为 ${activeClusters.length} 类根因</div>
+              <div class="info-card-body">
+                <p>适配器 <code>${escapeHtml(span.unparsedMeta.adapter_version)}</code> 发现 ${span.unparsedMeta.unknown_fields.length} 个未声明字段，已丢弃原始值，仅保留键路径与字节大小用于兼容排查。</p>
+                <pre class="code-block">${escapeHtml(JSON.stringify(span.unparsedMeta, null, 2))}</pre>
               </div>
-              ${renderSparkline(k.successTrend, 'var(--ok)')}
-            </div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-top"><span>平均耗时</span><span>P95 ${(k.p95LatencyMs / 1000).toFixed(1)}s</span></div>
-            <div class="kpi-bottom">
-              <div>
-                <div class="kpi-num">${(k.avgLatencyMs / 1000).toFixed(1)}s</div>
-                <div class="kpi-note">按全链路端到端统计</div>
-              </div>
-              ${renderSparkline(k.latencyTrend, 'var(--warn)')}
-            </div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-top"><span>估算费用</span><span>${state.currency}</span></div>
-            <div class="kpi-bottom">
-              <div>
-                <div class="kpi-num">${fmtMoney(k.costCny * mult)}</div>
-                <div class="kpi-note">按企业内网价目表核算</div>
-              </div>
-              ${renderSparkline(k.costTrend, 'var(--primary)')}
-            </div>
-          </div>
-        </section>
+            </div>`
+          : ''
+      }
+    `;
+    return;
+  }
 
-        <!-- Intelligent Root-Cause Clustering -->
-        <div class="section-bar">
-          <h2 class="section-title">高频异常归因</h2>
-          <span class="section-meta">自动将分散报错聚合并排序，点开直接定位典型现场</span>
+  if (state.inspectorTab === 'privacy') {
+    const rs = span.redactionStats || { droppedFields: ['prompt.messages'], keptMetaKeys: 7, rawBytesBlocked: 3200 };
+    body.innerHTML = `
+      <div class="info-card info-card-teal">
+        <div class="info-card-head">
+          <span>企业内网隐私防线 · 采集端已执行零正文裁剪</span>
+          <span class="badge badge-teal">metadata-only</span>
         </div>
-        <section class="surface-box">${clusterRows}</section>
-
-        <!-- Clean Recent Runs Table -->
-        <div class="section-bar">
-          <h2 class="section-title">最近运行记录</h2>
-          <span class="section-meta">点击任意记录打开轨迹瀑布图</span>
-        </div>
-        <section class="surface-box">
-          <div class="table-toolbar">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <div class="seg">
-                <button class="${state.runStatusFilter === 'all' ? 'active' : ''}" data-rstatus="all">全部</button>
-                <button class="${state.runStatusFilter === 'error' ? 'active' : ''}" data-rstatus="error">失败</button>
-                <button class="${state.runStatusFilter === 'warn' ? 'active' : ''}" data-rstatus="warn">预警</button>
-                <button class="${state.runStatusFilter === 'ok' ? 'active' : ''}" data-rstatus="ok">正常</button>
-              </div>
-              <div class="seg">
-                <button class="${state.runHostFilter === 'all' ? 'active' : ''}" data-rhost="all">全部宿主</button>
-                ${hosts.map((h) => `<button class="${state.runHostFilter === h ? 'active' : ''}" data-rhost="${esc(h)}">${esc(h)}</button>`).join('')}
-              </div>
+        <div class="info-card-body">
+          <div class="kv-grid">
+            <div class="kv-item">
+              <span class="kv-k">本步本地阻断正文字节</span>
+              <span class="kv-v">${(rs.rawBytesBlocked / 1024).toFixed(1)} KB（0 字节入库）</span>
             </div>
-            <input class="filter-input" id="runSearchInput" placeholder="搜索任务名或宿主..." value="${esc(state.runQuery)}" />
+            <div class="kv-item">
+              <span class="kv-k">保留结构化元数据字段</span>
+              <span class="kv-v">${rs.keptMetaKeys} 项</span>
+            </div>
           </div>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>任务与模型</th>
-                <th>宿主来源</th>
-                <th>诊断状态</th>
-                <th>耗时</th>
-                <th>Token / 费用</th>
-                <th style="text-align:right;">时间</th>
-              </tr>
-            </thead>
-            <tbody>${runRows}</tbody>
-          </table>
-        </section>
+          <p style="margin-top:10px;"><strong>已拦截字段：</strong>${rs.droppedFields.map((f) => `<code>${escapeHtml(f)}</code>`).join('、')}</p>
+          <p>如需针对本故障构造回归用例夹具，请通过本机采集器执行脱敏打包并经人工勾选确认。</p>
+          <button class="btn-secondary btn-xs" id="openSandboxFromInspBtn" type="button" style="margin-top:6px;">打开 Dry-Run 脱敏沙盒验证</button>
+        </div>
+      </div>
+
+      ${
+        span.unparsedMeta
+          ? `<div class="info-card">
+              <div class="info-card-head"><span>未知字段元数据降级记录</span></div>
+              <div class="info-card-body">
+                <pre class="code-block">${escapeHtml(JSON.stringify(span.unparsedMeta, null, 2))}</pre>
+              </div>
+            </div>`
+          : ''
+      }
+    `;
+    return;
+  }
+
+  // Raw protocol metadata fields (strictly metadata-only JSON)
+  const rawMeta = {
+    trace_id: run.traceShortId,
+    span_id: span.id,
+    parent_span_id: span.parentId,
+    host: run.host,
+    protocol: run.protocol,
+    kind: span.kind,
+    name: span.name,
+    start_offset_ms: span.startMs,
+    duration_ms: span.durationMs,
+    status: span.status,
+    error_code: span.errorCode || null,
+    model: span.model || run.model,
+    tokens_in: span.tokensIn ?? null,
+    tokens_out: span.tokensOut ?? null,
+    output_bytes: span.outputBytes ?? null,
+    content_policy: 'metadata-only',
+    unparsed_meta: span.unparsedMeta || null
+  };
+
+  body.innerHTML = `
+    <div class="info-card">
+      <div class="info-card-head">
+        <span>归一化 OTLP / 适配器元数据（零正文）</span>
+        <span class="mono" style="font-size:11px;color:var(--ink-muted);">${escapeHtml(run.protocol)}</span>
+      </div>
+      <div class="info-card-body">
+        <pre class="code-block">${escapeHtml(JSON.stringify(rawMeta, null, 2))}</pre>
       </div>
     </div>
   `;
 }
 
-/* ==================== VIEW 2: IMMERSIVE TRACE DEBUGGER (轨迹调试) ==================== */
-function renderDebugger() {
-  const proj = getProject();
-  const run = proj.runs.find((r) => r.id === state.selectedRunId) || proj.runs[0];
-  if (!run) return '<div class="page-scroll"><div class="container">暂无运行记录</div></div>';
+function renderTracesView() {
+  renderClusterStrip();
+  renderTracesTable();
+  renderTraceDrawer();
+}
 
-  const cluster = proj.clusters.find((c) => c.id === run.clusterId);
-  const selectedSpan = run.spans.find((s) => s.id === state.selectedSpanId) || run.spans.find((s) => s.isEvidence) || run.spans[0];
-  const totalMs = Math.max(1, run.durationMs);
+/* ---------- Replay Loop ---------- */
+function stopReplay() {
+  state.replayPlaying = false;
+  if (state.replayRafId) {
+    cancelAnimationFrame(state.replayRafId);
+    state.replayRafId = null;
+  }
+}
 
-  // Noise-filtered vs Full waterfall rows
-  const displayItems = [];
-  if (state.showAllSteps || !run.spans.some((s) => s.isEvidence)) {
-    run.spans.forEach((s) => displayItems.push({ type: 'span', span: s }));
-  } else {
-    let buf = [];
-    const flush = () => {
-      if (buf.length === 1) displayItems.push({ type: 'span', span: buf[0] });
-      else if (buf.length > 1) displayItems.push({ type: 'fold', count: buf.length });
-      buf = [];
-    };
-    for (const sp of run.spans) {
-      if (sp.isEvidence || sp.status === 'error' || sp.status === 'warn' || sp.unparsedMeta) {
-        flush();
-        displayItems.push({ type: 'span', span: sp });
-      } else {
-        buf.push(sp);
-      }
+function toggleReplay() {
+  const run = getSelectedRun();
+  if (!run) return;
+  if (state.replayPlaying) {
+    stopReplay();
+    renderTraceDrawer();
+    return;
+  }
+  if (state.replayProgress >= 0.995) {
+    state.replayProgress = 0;
+  }
+  state.replayPlaying = true;
+  state.replayLastTs = performance.now();
+  $('replayPlayBtn').textContent = '暂停';
+
+  const step = (now) => {
+    if (!state.replayPlaying) return;
+    const dt = now - state.replayLastTs;
+    state.replayLastTs = now;
+    const virtualTotalMs = Math.max(2500, Math.min(7000, run.durationMs / 2));
+    state.replayProgress = Math.min(1, state.replayProgress + (dt * state.replaySpeed) / virtualTotalMs);
+    $('replayScrubInput').value = String(Math.round(state.replayProgress * 1000));
+    $('replayTimeText').textContent = fmtMs(run.durationMs * state.replayProgress);
+    updateWaterfallReplayDom(run);
+
+    if (state.replayProgress >= 1) {
+      stopReplay();
+      $('replayPlayBtn').textContent = '播放';
+      return;
     }
-    flush();
+    state.replayRafId = requestAnimationFrame(step);
+  };
+  state.replayRafId = requestAnimationFrame(step);
+}
+
+/* ---------- Add Trace to Eval Set ---------- */
+function addCurrentRunToEval() {
+  const proj = getProject();
+  const run = getSelectedRun();
+  if (!run) return;
+  const existing = proj.evals.cases.find((c) => c.sourceRunId === run.id);
+  if (existing) {
+    state.selectedEvalCaseId = existing.id;
+    showToast('该追踪已在回归集中，已为你定位到对应评测用例');
+    setView('evals');
+    return;
   }
 
-  const wfRowsHtml = displayItems
-    .map((item) => {
-      if (item.type === 'fold') {
-        return `<button class="wf-fold-btn" id="expandFoldBtn"><span>已自动折叠 ${item.count} 个正常执行步骤，帮你直奔故障现场</span><span>展开完整调用树</span></button>`;
-      }
-      const sp = item.span;
-      const offsetPct = Math.min(94, Math.max(0, (sp.startMs / totalMs) * 100));
-      const widthPct = Math.min(100 - offsetPct, Math.max(3, (sp.durationMs / totalMs) * 100));
-      const isSel = selectedSpan.id === sp.id;
-      const barType = sp.status === 'error' ? 'error' : sp.status === 'warn' ? 'warn' : sp.kind;
-      const indents = Array.from({ length: sp.depth || 0 }, () => '<span class="wf-indent"></span>').join('');
+  const cluster = run.clusterId ? proj.clusters.find((c) => c.id === run.clusterId) : null;
+  const newCase = {
+    id: `case_gen_${Date.now().toString().slice(-4)}`,
+    title: cluster ? cluster.suggestedEval.title : `防回归：${run.title}`,
+    sourceRunId: run.id,
+    networkMode: 'strict_offline',
+    timeoutSec: 60,
+    memoryMb: 512,
+    stability: '待运行 (0 / 3)',
+    status: 'warn',
+    baselineDurationMs: run.durationMs,
+    durationMs: Math.round(run.durationMs * 0.72),
+    baselineTokens: run.tokens,
+    tokens: Math.round(run.tokens * 0.78),
+    deltaText: '新建骨架 · 等待隔离沙盒首跑',
+    assertions: (cluster?.suggestedEval.assertions || ['端到端耗时不高于基线', '零未授权正文泄露']).map((name) => ({
+      name,
+      passed: true,
+      evidence: '已从追踪元数据自动生成断言骨架，点击「运行隔离回归」执行实测'
+    }))
+  };
 
-      return `
-        <div class="wf-row ${isSel ? 'selected' : ''} ${sp.isEvidence ? 'is-evidence' : ''}" data-select-span="${esc(sp.id)}">
-          <div class="wf-name-wrap">
-            ${indents}
-            <span class="wf-type-dot ${sp.status === 'error' ? 'error' : sp.kind}"></span>
-            <span class="wf-name">${esc(sp.name)}</span>
-            ${sp.errorCode ? `<span class="tag tag-danger">${esc(sp.errorCode)}</span>` : ''}
-            ${sp.outputBytes >= 20000 ? `<span class="tag tag-warn">${(sp.outputBytes / 1024).toFixed(0)}KB</span>` : ''}
-          </div>
-          <div class="wf-track">
-            <div class="wf-bar ${barType}" style="left:${offsetPct}%;width:${widthPct}%;"></div>
-          </div>
-          <div class="wf-dur">${fmtMs(sp.durationMs)}</div>
-        </div>`;
+  proj.evals.cases.unshift(newCase);
+  state.selectedEvalCaseId = newCase.id;
+  renderTraceDrawer();
+  showToast(`已生成回归用例「${newCase.title}」，可切到「评测」运行验证`);
+}
+
+/* ---------- Live Tail Injection ---------- */
+function injectLiveTrace() {
+  const proj = getProject();
+  state.liveCounter += 1;
+  const id = `run_live_${state.liveCounter}`;
+  const isWarn = state.liveCounter % 2 === 1;
+  const newRun = {
+    id,
+    traceShortId: `tr_live${String(state.liveCounter).padStart(3, '0')}`,
+    title: isWarn
+      ? `热修复账单对账重试策略 (#${state.liveCounter})`
+      : `自动校验 API Schema 兼容性 (#${state.liveCounter})`,
+    host: isWarn ? 'Codex' : 'Claude Code',
+    protocol: isWarn ? 'codex-jsonl' : 'claude-code-jsonl',
+    model: isWarn ? 'codex-5.2' : 'claude-sonnet-4',
+    status: isWarn ? 'warn' : 'ok',
+    issueTag: isWarn ? '返回体 28KB' : '运行平稳',
+    startedAt: '刚刚',
+    relativeTime: '刚刚',
+    durationMs: isWarn ? 8640 : 3120,
+    tokens: isWarn ? 19400 : 5820,
+    costCny: isWarn ? 0.24 : 0.09,
+    hasUnparsedMeta: isWarn,
+    evalBadges: [
+      { name: 'metadata-only', score: 'PASS', pass: true },
+      { name: 'payload-under-20kb', score: isWarn ? '0.00' : '1.00', pass: !isWarn }
+    ],
+    baselineCompare: { avgDurationMs: 4800, avgTokens: 11200, avgCostCny: 0.14 },
+    clusterId: isWarn ? proj.clusters[0]?.id || null : null,
+    spans: [
+      {
+        id: `${id}_s1`,
+        parentId: null,
+        depth: 0,
+        kind: 'llm',
+        name: '读取上下文与变更范围',
+        startMs: 0,
+        durationMs: 1240,
+        status: 'ok',
+        tokensIn: 3600,
+        tokensOut: 490,
+        costCny: 0.05,
+        model: isWarn ? 'codex-5.2' : 'claude-sonnet-4',
+        summary: '实时采集器增量捕获的合成追踪事件，默认零正文落库。',
+        redactionStats: { droppedFields: ['prompt.messages'], keptMetaKeys: 9, rawBytesBlocked: 6400 }
+      },
+      {
+        id: `${id}_s2`,
+        parentId: `${id}_s1`,
+        depth: 1,
+        kind: 'tool',
+        name: isWarn ? 'mcp:query_billing_diff' : 'run_command: npm run check',
+        startMs: 1320,
+        durationMs: isWarn ? 5480 : 1800,
+        status: isWarn ? 'warn' : 'ok',
+        isEvidence: isWarn,
+        outputBytes: isWarn ? 28700 : 2100,
+        summary: isWarn
+          ? '单步返回 28.0 KB 触发体积预警；新增未知字段已剥离。'
+          : '工具执行平稳返回，无报错。',
+        redactionStats: { droppedFields: ['tool.output'], keptMetaKeys: 7, rawBytesBlocked: isWarn ? 28700 : 2100 },
+        unparsedMeta: isWarn
+          ? {
+              adapter_version: 'codex-jsonl@1.1.0',
+              parse_error_code: 'UNKNOWN_FIELDS_DROPPED',
+              unknown_fields: [{ key_path: 'live_preview_raw_buf', value_type: 'string', byte_size: 128 }]
+            }
+          : null
+      }
+    ]
+  };
+
+  proj.runs.unshift(newRun);
+  state.freshRunId = id;
+  if (state.view !== 'traces') {
+    setView('traces');
+  } else {
+    renderTracesView();
+  }
+  showToast(`Live Tail 收到新追踪：${newRun.title}`);
+}
+
+/* ---------- VIEW 2: EVALS DIFF MATRIX ---------- */
+function renderEvalsView() {
+  const proj = getProject();
+  const ev = proj.evals;
+
+  $('evalBaselineRef').textContent = ev.baselineRef;
+  $('evalCandidateRef').textContent = ev.candidateRef;
+  const runBtn = $('runEvalBtn');
+  runBtn.disabled = state.evalRunning;
+  runBtn.textContent = state.evalRunning ? '受限容器运行中…' : '运行隔离回归';
+
+  const passDelta = ev.passRateAfter - ev.passRateBefore;
+  const durDeltaPct = Math.round(((ev.avgDurationAfterMs - ev.avgDurationBeforeMs) / ev.avgDurationBeforeMs) * 100);
+  const costDeltaPct = Math.round(((ev.avgCostAfterCny - ev.avgCostBeforeCny) / ev.avgCostBeforeCny) * 100);
+
+  $('evalMetricStrip').innerHTML = `
+    <div class="metric-cell">
+      <span class="m-label">回归通过率</span>
+      <div class="m-main">${ev.passRateAfter}% <span class="badge badge-ok">+${passDelta}%</span></div>
+      <span class="m-sub">基线 ${ev.passRateBefore}%</span>
+    </div>
+    <div class="metric-cell">
+      <span class="m-label">平均端到端耗时</span>
+      <div class="m-main">${fmtMs(ev.avgDurationAfterMs)} <span class="badge badge-ok">${durDeltaPct}%</span></div>
+      <span class="m-sub">基线 ${fmtMs(ev.avgDurationBeforeMs)}</span>
+    </div>
+    <div class="metric-cell">
+      <span class="m-label">单任务平均费用</span>
+      <div class="m-main">¥${ev.avgCostAfterCny.toFixed(2)} <span class="badge badge-ok">${costDeltaPct}%</span></div>
+      <span class="m-sub">基线 ¥${ev.avgCostBeforeCny.toFixed(2)}</span>
+    </div>
+    <div class="metric-cell">
+      <span class="m-label">执行安全边界</span>
+      <div class="m-main" style="font-size:14px;">0 越权请求 <span class="badge badge-teal">受限容器</span></div>
+      <span class="m-sub">只读根文件系统 · 无 DB 凭证</span>
+    </div>
+  `;
+
+  if (!ev.cases.some((c) => c.id === state.selectedEvalCaseId)) {
+    state.selectedEvalCaseId = ev.cases[0]?.id || null;
+  }
+
+  $('evalMatrixBody').innerHTML = ev.cases
+    .map((c) => {
+      const selected = c.id === state.selectedEvalCaseId ? 'is-selected' : '';
+      const netLabel = c.networkMode === 'strict_offline' ? '纯断网' : '内网代理白名单';
+      const netBadge = c.networkMode === 'strict_offline' ? 'badge-teal' : 'badge-accent';
+      const statusBadge =
+        c.status === 'pass'
+          ? '<span class="badge badge-ok">通过</span>'
+          : '<span class="badge badge-warn">波动</span>';
+      const durDiff = Math.round(((c.durationMs - c.baselineDurationMs) / Math.max(c.baselineDurationMs, 1)) * 100);
+      const tokDiff = Math.round(((c.tokens - c.baselineTokens) / Math.max(c.baselineTokens, 1)) * 100);
+      const pct = state.evalProgressMap[c.id];
+
+      return `<tr class="eval-row ${selected}" data-eval-id="${c.id}">
+        <td>
+          <div style="font-weight:500;">${escapeHtml(c.title)}</div>
+          <div style="font-size:11px;color:var(--ink-muted);margin-top:2px;">${escapeHtml(c.deltaText)}</div>
+          ${
+            pct != null
+              ? `<div class="eval-progress-bar"><div class="eval-progress-fill" style="width:${pct}%"></div></div>`
+              : ''
+          }
+        </td>
+        <td><span class="badge ${netBadge}">${netLabel}</span></td>
+        <td class="tabular">${escapeHtml(c.stability)}</td>
+        <td class="col-num">${fmtMs(c.durationMs)} <span class="s-delta ${durDiff <= 0 ? 'is-good' : 'is-bad'}">${durDiff > 0 ? '+' : ''}${durDiff}%</span></td>
+        <td class="col-num">${fmtTokens(c.tokens)} <span class="s-delta ${tokDiff <= 0 ? 'is-good' : 'is-bad'}">${tokDiff > 0 ? '+' : ''}${tokDiff}%</span></td>
+        <td>${statusBadge}</td>
+      </tr>`;
     })
     .join('');
 
-  // Right Inspector Content
-  let inspBody = '';
-  if (state.inspectorTab === 'summary') {
-    inspBody = `
-      <div class="callout">
-        <p class="callout-title">${esc(selectedSpan.name)}</p>
-        <p class="callout-desc">${esc(selectedSpan.summary)}</p>
-      </div>
-      <div class="kv-grid">
-        <div class="kv-row"><span class="kv-key">步骤类型</span><span class="kv-val">${selectedSpan.kind === 'llm' ? '模型推理' : selectedSpan.kind === 'subagent' ? '并行子智能体' : '工具调用'}</span></div>
-        <div class="kv-row"><span class="kv-key">执行状态</span><span class="kv-val">${selectedSpan.status === 'ok' ? '正常' : selectedSpan.errorCode || '预警'}</span></div>
-        <div class="kv-row"><span class="kv-key">单步耗时</span><span class="kv-val">${fmtMs(selectedSpan.durationMs)}</span></div>
-        ${selectedSpan.model ? `<div class="kv-row"><span class="kv-key">调用模型</span><span class="kv-val">${esc(selectedSpan.model)}</span></div>` : ''}
-        ${selectedSpan.tokensIn ? `<div class="kv-row"><span class="kv-key">Token 用量</span><span class="kv-val">输入 ${fmtNum(selectedSpan.tokensIn)} / 输出 ${fmtNum(selectedSpan.tokensOut || 0)}${selectedSpan.cacheRead ? ` / 缓存 ${fmtNum(selectedSpan.cacheRead)}` : ''}</span></div>` : ''}
-        ${selectedSpan.outputBytes ? `<div class="kv-row"><span class="kv-key">返回体大小</span><span class="kv-val">${(selectedSpan.outputBytes / 1024).toFixed(1)} KB（仅元数据，无原文）</span></div>` : ''}
-      </div>
-      ${
-        selectedSpan.unparsedMeta
-          ? `<div class="callout" style="border-color:var(--primary-border);background:var(--primary-soft);">
-               <p class="callout-title" style="color:var(--primary);">未知宿主字段已安全脱敏</p>
-               <p class="callout-desc">检测到宿主新增字段 <code>${esc(selectedSpan.unparsedMeta.unknown_fields[0].key_path)}</code>（${selectedSpan.unparsedMeta.unknown_fields[0].byte_size} 字节）。遵循默认无正文策略，原始文本已丢弃，仅保留字段路径与大小。</p>
-             </div>`
-          : ''
-      }`;
-  } else if (state.inspectorTab === 'compare') {
-    const base = run.baselineCompare;
-    const durPct = Math.round(((run.durationMs - base.avgDurationMs) / base.avgDurationMs) * 100);
-    const tokPct = Math.round(((run.tokens - base.avgTokens) / base.avgTokens) * 100);
-    const costPct = Math.round(((run.costCny - base.avgCostCny) / base.avgCostCny) * 100);
-    inspBody = `
-      <div class="callout">
-        <p class="callout-title">对比同任务历史正常基线</p>
-        <p class="callout-desc">帮助快速判断本次运行究竟是“偶发抖动”还是“明显退化”。</p>
-      </div>
-      <div class="kv-grid">
-        <div class="kv-row"><span class="kv-key">端到端耗时</span><span class="kv-val" style="color:${durPct > 15 ? 'var(--danger)' : 'var(--ok)'};">${fmtMs(base.avgDurationMs)} → ${fmtMs(run.durationMs)} (${durPct >= 0 ? '+' : ''}${durPct}%)</span></div>
-        <div class="kv-row"><span class="kv-key">总 Token 消耗</span><span class="kv-val" style="color:${tokPct > 15 ? 'var(--danger)' : 'var(--ok)'};">${fmtNum(base.avgTokens)} → ${fmtNum(run.tokens)} (${tokPct >= 0 ? '+' : ''}${tokPct}%)</span></div>
-        <div class="kv-row"><span class="kv-key">单次估算费用</span><span class="kv-val" style="color:${costPct > 15 ? 'var(--danger)' : 'var(--ok)'};">${fmtMoney(base.avgCostCny)} → ${fmtMoney(run.costCny)} (${costPct >= 0 ? '+' : ''}${costPct}%)</span></div>
-      </div>`;
-  } else {
-    inspBody = `
-      <div class="kv-grid">
-        <div class="kv-row"><span class="kv-key">trace_id</span><span class="kv-val">${esc(run.id)}</span></div>
-        <div class="kv-row"><span class="kv-key">span_id</span><span class="kv-val">${esc(selectedSpan.id)}</span></div>
-        <div class="kv-row"><span class="kv-key">parent_span_id</span><span class="kv-val">${esc(selectedSpan.parentId || 'null')}</span></div>
-        <div class="kv-row"><span class="kv-key">adapter</span><span class="kv-val">${esc(run.protocol)}@1.0.0</span></div>
-      </div>
-      <pre class="code-block">${esc(
-        JSON.stringify(
-          {
-            schema_version: '1.0',
-            trace_id: run.id,
-            span_id: selectedSpan.id,
-            kind: selectedSpan.kind,
-            status: selectedSpan.status,
-            duration_ms: selectedSpan.durationMs,
-            unparsed_meta: selectedSpan.unparsedMeta || null
-          },
-          null,
-          2
-        )
-      )}</pre>`;
+  const selectedCase = ev.cases.find((c) => c.id === state.selectedEvalCaseId) || ev.cases[0];
+  renderEvalInspector(selectedCase);
+}
+
+function renderEvalInspector(c) {
+  const pane = $('evalCaseInspector');
+  if (!c) {
+    pane.innerHTML = `<div class="empty-state">请选择左侧回归用例查看断言证据</div>`;
+    return;
   }
 
-  return `
-    <div class="debugger-head">
-      <div class="debugger-breadcrumb">
-        <button class="btn btn-sm" data-go-view="overview">返回列表</button>
-        <div>
-          <h1 class="debugger-title">${esc(run.title)}</h1>
-          <div class="debugger-meta">
-            <span>${esc(run.host)}</span>
-            <span>${esc(run.model)}</span>
-            <span>耗时 ${fmtMs(run.durationMs)}</span>
-            <span>${fmtNum(run.tokens)} Tokens</span>
-            <span>${fmtMoney(run.costCny)}</span>
+  const netText =
+    c.networkMode === 'strict_offline'
+      ? 'strict_offline（无默认公网路由，纯确定性离线运行）'
+      : 'allowlisted_internal_gateway（强制经独立 Egress Proxy 审计放行）';
+
+  pane.innerHTML = `
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+      <div>
+        <h2 class="panel-title">${escapeHtml(c.title)}</h2>
+        <p class="panel-desc">${escapeHtml(c.deltaText)}</p>
+      </div>
+      <span class="badge ${c.status === 'pass' ? 'badge-ok' : 'badge-warn'}">${escapeHtml(c.stability)}</span>
+    </div>
+
+    <div class="info-card info-card-teal">
+      <div class="info-card-head">
+        <span>受限容器执行边界</span>
+        <span class="mono" style="font-size:11px;">UID 65532 · ro-rootfs</span>
+      </div>
+      <div class="info-card-body">
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-k">网络隔离策略</span>
+            <span class="kv-v" style="font-size:12px;">${escapeHtml(netText)}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-k">资源配额</span>
+            <span class="kv-v">内存 ${c.memoryMb} MB · 超时 ${c.timeoutSec}s</span>
           </div>
         </div>
       </div>
-      <div class="head-actions">
-        <select class="project-select" style="width:auto;" id="switchRunSelect" aria-label="切换运行记录">
-          ${proj.runs.map((r) => `<option value="${esc(r.id)}" ${r.id === run.id ? 'selected' : ''}>${esc(r.title)} (${esc(r.issueTag)})</option>`).join('')}
-        </select>
-        <button class="btn btn-primary btn-sm" id="saveRunEvalBtn">转为回归测试</button>
-      </div>
+    </div>
+
+    <div class="assertion-list">
+      <div class="sandbox-label">确定性断言证据（${c.assertions.length} 项）</div>
+      ${c.assertions
+        .map(
+          (a) => `<div class="assertion-item">
+            <div class="assertion-head">
+              <span>${escapeHtml(a.name)}</span>
+              <span class="badge ${a.passed ? 'badge-ok' : 'badge-danger'}">${a.passed ? 'PASS' : 'FAIL'}</span>
+            </div>
+            <div class="assertion-ev">${escapeHtml(a.evidence)}</div>
+          </div>`
+        )
+        .join('')}
     </div>
 
     ${
-      cluster
-        ? `<div class="debugger-diagnosis ${cluster.severity === 'warn' ? 'warn' : ''}">
-             <div>
-               <strong style="font-size:13.5px;">${esc(cluster.title)}</strong>
-               <span style="margin-left:10px;font-size:12.5px;color:var(--ink-secondary);">${esc(cluster.hint)}</span>
-             </div>
-             <span class="tag ${cluster.severity === 'danger' ? 'tag-danger' : 'tag-warn'}">${esc(cluster.evidenceKind)}</span>
-           </div>`
-        : `<div class="debugger-diagnosis ok">
-             <strong style="font-size:13.5px;">本次运行未触发任何异常诊断规则，耗时与 Token 处于正常基线区间。</strong>
-           </div>`
+      c.sourceRunId
+        ? `<div>
+            <button class="btn-secondary btn-xs" data-open-run="${c.sourceRunId}" type="button">跳转查看原始故障追踪</button>
+          </div>`
+        : ''
     }
-
-    <div class="debugger-body">
-      <section class="waterfall-pane">
-        <div class="waterfall-toolbar">
-          <div style="display:flex;align-items:center;gap:12px;font-size:12px;color:var(--ink-muted);">
-            <span><span class="wf-type-dot llm" style="display:inline-block;margin-right:4px;"></span>模型推理</span>
-            <span><span class="wf-type-dot tool" style="display:inline-block;margin-right:4px;"></span>工具 / MCP</span>
-            <span><span class="wf-type-dot subagent" style="display:inline-block;margin-right:4px;"></span>并行子智能体</span>
-            <span><span class="wf-type-dot error" style="display:inline-block;margin-right:4px;"></span>故障证据</span>
-          </div>
-          <div class="seg">
-            <button class="${!state.showAllSteps ? 'active' : ''}" data-wf-mode="focus">聚焦关键步</button>
-            <button class="${state.showAllSteps ? 'active' : ''}" data-wf-mode="all">完整调用树 (${run.spans.length})</button>
-          </div>
-        </div>
-        <div class="waterfall-scroll">
-          <div class="wf-header">
-            <span>执行步骤</span>
-            <div class="wf-ticks"><span>0ms</span><span>${fmtMs(Math.round(totalMs / 2))}</span><span>${fmtMs(totalMs)}</span></div>
-            <span style="text-align:right;">耗时</span>
-          </div>
-          ${wfRowsHtml}
-        </div>
-      </section>
-
-      <aside class="inspector-pane">
-        <div class="inspector-tabs">
-          <button class="insp-tab ${state.inspectorTab === 'summary' ? 'active' : ''}" data-insp="summary">步骤摘要</button>
-          <button class="insp-tab ${state.inspectorTab === 'compare' ? 'active' : ''}" data-insp="compare">基线对比</button>
-          <button class="insp-tab ${state.inspectorTab === 'protocol' ? 'active' : ''}" data-insp="protocol">协议元数据</button>
-        </div>
-        <div class="inspector-scroll">${inspBody}</div>
-      </aside>
-    </div>
   `;
 }
 
-/* ==================== VIEW 3: REGRESSION EVALS (回归验证) ==================== */
-function renderEvals() {
+function runIsolatedEvalDemo() {
+  if (state.evalRunning) return;
   const proj = getProject();
-  const ev = proj.evals;
-  const passDelta = ev.passRateAfter - ev.passRateBefore;
-  const durDelta = Math.round(((ev.avgDurationAfterMs - ev.avgDurationBeforeMs) / ev.avgDurationBeforeMs) * 100);
-  const costDelta = Math.round(((ev.avgCostAfterCny - ev.avgCostBeforeCny) / ev.avgCostBeforeCny) * 100);
+  state.evalRunning = true;
+  state.evalProgressMap = {};
+  proj.evals.cases.forEach((c) => {
+    state.evalProgressMap[c.id] = 12;
+  });
+  renderEvalsView();
 
-  return `
-    <div class="page-scroll">
-      <div class="container">
-        <div class="page-head">
-          <div>
-            <h1 class="page-title">回归验证</h1>
-            <p class="page-desc">改动 Prompt、Skill 或工具后，在受限容器边界内验证是否真正改善且无回归</p>
-          </div>
-          <div class="head-actions">
-            <span class="tag tag-neutral">${esc(ev.baselineRef)} 对比 ${esc(ev.candidateRef)}</span>
-            <button class="btn btn-primary btn-sm" id="runAllEvalsBtn">运行全部回归验证</button>
-          </div>
-        </div>
-
-        <section class="compare-grid">
-          <div class="metric-box">
-            <div class="metric-box-label">回归通过率（3 次重复采样）</div>
-            <div class="metric-box-val metric-good">${ev.passRateBefore}% → ${ev.passRateAfter}% (+${passDelta}%)</div>
-            <div class="kpi-note">避免单次偶发分数误判</div>
-          </div>
-          <div class="metric-box">
-            <div class="metric-box-label">平均端到端耗时</div>
-            <div class="metric-box-val metric-good">${fmtMs(ev.avgDurationBeforeMs)} → ${fmtMs(ev.avgDurationAfterMs)} (${durDelta}%)</div>
-            <div class="kpi-note">消除无效重试后显著提速</div>
-          </div>
-          <div class="metric-box">
-            <div class="metric-box-label">平均单次费用</div>
-            <div class="metric-box-val metric-good">${fmtMoney(ev.avgCostBeforeCny)} → ${fmtMoney(ev.avgCostAfterCny)} (${costDelta}%)</div>
-            <div class="kpi-note">Worker 零数据库凭证安全执行</div>
-          </div>
-        </section>
-
-        <div class="section-bar">
-          <h2 class="section-title">回归用例清单（${ev.cases.length}）</h2>
-          <span class="section-meta">点击任意用例展开逐条确定性断言证据</span>
-        </div>
-
-        <section class="surface-box">
-          ${ev.cases
-            .map((c) => {
-              const isOpen = state.expandedEvalId === c.id;
-              return `
-                <div style="border-bottom:1px solid var(--border);">
-                  <div class="cluster-row" style="border-bottom:none;" data-toggle-eval="${esc(c.id)}">
-                    <div>
-                      <div class="cluster-title-line">
-                        <span class="status-dot ${c.status === 'pass' ? 'ok' : 'warn'}"></span>
-                        <span class="cluster-title">${esc(c.title)}</span>
-                        <span class="tag ${c.status === 'pass' ? 'tag-ok' : 'tag-warn'}">${esc(c.stability)}</span>
-                        <span class="tag tag-neutral">${c.networkMode === 'strict_offline' ? '纯断网容器' : '独立出口代理白名单'}</span>
-                      </div>
-                      <div class="cluster-stats">
-                        <span>效果 <strong>${esc(c.deltaText)}</strong></span>
-                        <span>耗时 <strong>${fmtMs(c.durationMs)}</strong></span>
-                        <span>配额 ${c.timeoutSec}s / ${c.memoryMb}MB</span>
-                      </div>
-                    </div>
-                    <div class="cluster-actions">
-                      <button class="btn btn-sm" data-run-single-eval="${esc(c.id)}">重新验证</button>
-                    </div>
-                  </div>
-                  ${
-                    isOpen
-                      ? `<div style="padding:0 20px 16px 36px;">
-                           <div class="kv-grid" style="margin:0;">
-                             ${c.assertions
-                               .map(
-                                 (a) => `<div class="kv-row">
-                                           <span style="display:flex;align-items:center;gap:8px;">
-                                             <span class="tag ${a.passed ? 'tag-ok' : 'tag-danger'}">${a.passed ? '通过' : '未通过'}</span>
-                                             <span>${esc(a.name)}</span>
-                                           </span>
-                                           <span class="kv-val">${esc(a.evidence)}</span>
-                                         </div>`
-                               )
-                               .join('')}
-                           </div>
-                         </div>`
-                      : ''
-                  }
-                </div>`;
-            })
-            .join('')}
-        </section>
-      </div>
-    </div>
-  `;
+  const steps = [38, 72, 100];
+  steps.forEach((val, idx) => {
+    window.setTimeout(() => {
+      proj.evals.cases.forEach((c) => {
+        state.evalProgressMap[c.id] = val;
+      });
+      if (idx === steps.length - 1) {
+        state.evalRunning = false;
+        proj.evals.cases.forEach((c) => {
+          if (c.stability.startsWith('待运行')) {
+            c.stability = '3 / 3 通过';
+            c.status = 'pass';
+            c.deltaText = '离线验证通过 · 耗时 -28%';
+          }
+        });
+        renderEvalsView();
+        showToast('受限容器隔离回归运行完成（0 越权外网请求）');
+        window.setTimeout(() => {
+          state.evalProgressMap = {};
+          if (state.view === 'evals') renderEvalsView();
+        }, 1200);
+      } else {
+        renderEvalsView();
+      }
+    }, (idx + 1) * 420);
+  });
 }
 
-/* ==================== VIEW 4: CONNECT & GOVERNANCE (接入与合规) ==================== */
-function renderConnect() {
-  const snippets = {
-    claude: `# 第一步：本机 Dry-Run 预览，亲眼确认仅上送脱敏元数据
-guanwei-collector preview ~/.claude/projects/demo.jsonl --adapter claude_code
+/* ---------- VIEW 3: INGEST & REDACTION SANDBOX ---------- */
+function renderSdkSnippet() {
+  const item = SDK_SNIPPETS[state.sdkTab] || SDK_SNIPPETS.cli;
+  document.querySelectorAll('.sdk-tab[data-sdk]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.sdk === state.sdkTab);
+  });
+  $('sdkNoteText').textContent = item.note;
+  $('sdkCodeBlock').textContent = item.code;
+}
 
-# 第二步：绑定获批项目并开启增量上送
-guanwei-collector send --project code-copilot --endpoint https://guanwei.internal`,
-    python: `# Python OpenTelemetry SDK（显式使用 OTLP/HTTP :4318，支持 JSON 与 Protobuf）
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://guanwei.internal:4318/v1/traces
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <project-collector-token>"`,
-    go: `// Go SDK 注意：otlptracegrpc 默认走 :4317；首版请使用 otlptracehttp 显式指向 :4318
-exp, err := otlptracehttp.New(ctx,
-  otlptracehttp.WithEndpointURL("https://guanwei.internal:4318/v1/traces"),
-  otlptracehttp.WithHeaders(map[string]string{"Authorization": "Bearer <token>"}),
-)`,
-    orca: `# Orca 稳定事件导出适配器（可选集成，不绑定单一宿主）
-guanwei-collector send ./orca-dispatch-export.json --adapter orca --endpoint https://guanwei.internal`
-  };
+function renderAssetBudget() {
+  $('assetBudgetBody').innerHTML = ASSET_INVENTORY.map((a) => {
+    const over = a.tokens > a.limit;
+    return `<tr>
+      <td><code style="font-size:11.5px;">${escapeHtml(a.name)}</code></td>
+      <td>${escapeHtml(a.kind)}</td>
+      <td class="col-num">${a.tokens.toLocaleString()} / ${a.limit.toLocaleString()}</td>
+      <td><span class="badge ${over ? 'badge-warn' : 'badge-ok'}">${over ? '偏胖' : '健康'}</span></td>
+    </tr>`;
+  }).join('');
+}
 
-  const dryRunRaw = `{
-  "tool_name": "edit_file",
-  "file_path": "/Users/alice/corp-repo/payment_lock.ts",
-  "prompt": "请帮我修复支付锁的死锁问题...",
-  "error_code": "TS2345",
-  "duration_ms": 430,
-  "experimental_host_blob_v9": "敏感调试内容"
-}`;
+function redactPayloadObject(obj) {
+  const kept = {};
+  const droppedSensitive = [];
+  const unknownFields = [];
 
-  const dryRunSanitized = `{
-  "kind": "tool",
-  "tool_name": "edit_file",
-  "status": "error",
-  "error_code": "TS2345",
-  "duration_ms": 430,
-  "unparsed_meta": {
-    "unknown_fields": [
-      { "key_path": "experimental_host_blob_v9", "value_type": "string", "byte_size": 18 }
-    ]
+  for (const [k, v] of Object.entries(obj)) {
+    const rawSize = new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v)).length;
+    if (ALLOWED_META_KEYS.has(k)) {
+      kept[k] = v;
+    } else if (SENSITIVE_CONTENT_KEYS.has(k)) {
+      droppedSensitive.push({ key: k, bytes: rawSize });
+    } else {
+      unknownFields.push({
+        key_path: k,
+        value_type: Array.isArray(v) ? 'array' : typeof v,
+        byte_size: rawSize
+      });
+    }
   }
-}`;
 
-  return `
-    <div class="page-scroll">
-      <div class="container">
-        <div class="page-head">
-          <div>
-            <h1 class="page-title">接入与安全合规</h1>
-            <p class="page-desc">按具体 SDK 提供明确接入配置，默认不上送正文，企业认证与执行边界均由部署层硬锁定</p>
-          </div>
-          <span class="tag tag-ok">OTLP/HTTP JSON & Protobuf 就绪</span>
-        </div>
+  kept.content_policy = 'metadata-only';
+  if (unknownFields.length) {
+    kept.unparsed_meta = {
+      adapter_version: 'guanwei-collector@1.2.0',
+      parse_error_code: 'UNKNOWN_FIELDS_DROPPED',
+      unknown_fields: unknownFields
+    };
+  }
 
-        <!-- SDK Connect Panel -->
-        <section class="surface-box" style="padding:20px;">
-          <div class="section-bar" style="margin-bottom:14px;">
-            <div class="seg">
-              <button class="${state.sdkTab === 'claude' ? 'active' : ''}" data-sdk="claude">Claude Code</button>
-              <button class="${state.sdkTab === 'python' ? 'active' : ''}" data-sdk="python">Python OTLP/HTTP</button>
-              <button class="${state.sdkTab === 'go' ? 'active' : ''}" data-sdk="go">Go OTLP/HTTP</button>
-              <button class="${state.sdkTab === 'orca' ? 'active' : ''}" data-sdk="orca">Orca 导出</button>
-            </div>
-            <button class="btn btn-sm" id="copySdkBtn">复制配置</button>
-          </div>
-          <pre class="code-block" id="sdkCodePre">${esc(snippets[state.sdkTab])}</pre>
-        </section>
-
-        <!-- Transparent Dry-Run Redaction Preview -->
-        <div class="section-bar">
-          <h2 class="section-title">采集器上送前脱敏对照（透明消除监控顾虑）</h2>
-          <span class="section-meta">源码、提示词、绝对路径与未知字段原值在离开工程师电脑前全部剥离</span>
-        </div>
-        <section class="two-col" style="margin-bottom:28px;">
-          <div class="surface-box" style="padding:16px;margin:0;">
-            <div style="font-size:12.5px;font-weight:600;color:var(--danger);margin-bottom:8px;">工程师本机原始日志（不会离开本机）</div>
-            <pre class="code-block">${esc(dryRunRaw)}</pre>
-          </div>
-          <div class="surface-box" style="padding:16px;margin:0;">
-            <div style="font-size:12.5px;font-weight:600;color:var(--ok);margin-bottom:8px;">实际发送至观微企业服务端的脱敏事件</div>
-            <pre class="code-block">${esc(dryRunSanitized)}</pre>
-          </div>
-        </section>
-
-        <!-- Governance + Read-Only Assets -->
-        <section class="two-col">
-          <div>
-            <div class="section-bar"><h2 class="section-title">企业安全锁与自定义价目表</h2></div>
-            <div class="kv-grid">
-              <div class="kv-row"><span class="kv-key">认证模式</span><span class="kv-val">OIDC 启动期锁定（不可网页关闭）</span></div>
-              <div class="kv-row"><span class="kv-key">默认正文策略</span><span class="kv-val">关闭提示词与源码上送</span></div>
-              <div class="kv-row"><span class="kv-key">评测执行边界</span><span class="kv-val">零 DB 凭证容器 + 独立 Egress Proxy</span></div>
-              <div class="kv-row"><span class="kv-key">数据保留清理</span><span class="kv-val">PostgreSQL 时间分区（30 天）</span></div>
-            </div>
-            <div class="surface-box" style="margin:0;">
-              <table class="data-table">
-                <thead><tr><th>模型</th><th>币种</th><th>输入/1M</th><th>输出/1M</th><th>来源</th></tr></thead>
-                <tbody>
-                  ${PRICING_ROWS.map((p) => `<tr><td class="mono-cell">${esc(p.model)}</td><td>${esc(p.currency)}</td><td class="mono-cell">${p.input}</td><td class="mono-cell">${p.output}</td><td><span class="tag tag-neutral">${esc(p.source)}</span></td></tr>`).join('')}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div>
-            <div class="section-bar"><h2 class="section-title">只读资产体积清点（Skills / MCP）</h2></div>
-            <div class="surface-box" style="padding:16px;margin:0;">
-              ${ASSET_INVENTORY.map((a) => {
-                const pct = Math.min(100, Math.round((a.tokens / 5000) * 100));
-                return `
-                  <div style="padding:10px 0;border-bottom:1px solid var(--border);">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                      <span style="font-weight:600;font-family:var(--font-mono);font-size:12.5px;">${esc(a.name)}</span>
-                      <span class="tag ${a.status === 'ok' ? 'tag-ok' : 'tag-warn'}">${fmtNum(a.tokens)} Tokens</span>
-                    </div>
-                    <div class="bar-meter"><div class="bar-meter-fill ${a.status === 'warn' ? 'warn' : ''}" style="width:${pct}%;"></div></div>
-                    <div style="font-size:12px;color:var(--ink-muted);margin-top:4px;">${esc(a.kind)} · ${esc(a.note)}</div>
-                  </div>`;
-              }).join('')}
-            </div>
-          </div>
-        </section>
-      </div>
-    </div>
-  `;
+  return { kept, droppedSensitive, unknownFields };
 }
 
-/* ==================== MODALS & COMMAND PALETTE ==================== */
-function showModal(html) {
-  document.getElementById('modalBody').innerHTML = html;
-  document.getElementById('modalBackdrop').classList.remove('hidden');
-}
-function hideModal() {
-  document.getElementById('modalBackdrop').classList.add('hidden');
+function updateRedactionSandbox() {
+  const rawText = $('rawPayloadInput').value;
+  const auditBar = $('redactionAuditBar');
+  const outEl = $('redactedOutput');
+
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('请输入 JSON 对象');
+    }
+    const { kept, droppedSensitive, unknownFields } = redactPayloadObject(parsed);
+    const totalBlocked =
+      droppedSensitive.reduce((acc, x) => acc + x.bytes, 0) +
+      unknownFields.reduce((acc, x) => acc + x.byte_size, 0);
+
+    auditBar.innerHTML = `
+      <span class="badge badge-teal">零正文策略生效</span>
+      <span class="badge badge-danger">已拦截敏感正文 ${droppedSensitive.length} 项</span>
+      <span class="badge badge-warn">未知字段降级 unparsed_meta ${unknownFields.length} 项</span>
+      <span class="badge">共阻断 ${totalBlocked} Bytes 原值</span>
+    `;
+    outEl.textContent = JSON.stringify(kept, null, 2);
+  } catch (err) {
+    auditBar.innerHTML = `<span class="badge badge-danger">JSON 语法错误：${escapeHtml(err.message)}</span>`;
+    outEl.textContent = '// 修正左侧 JSON 语法后实时生成脱敏预览';
+  }
 }
 
-function openEvalConfirmModal(title, assertions, networkMode = 'strict_offline') {
-  showModal(`
-    <h3 style="margin:0 0 6px;font-size:16px;">确认安全执行边界并启动回归验证</h3>
-    <p style="margin:0 0 14px;font-size:13px;color:var(--ink-secondary);">
-      回归任务将派发至独立受限容器执行：无数据库凭证、只读根文件系统、不挂载宿主敏感目录。
-    </p>
-    <div class="kv-grid">
-      <div class="kv-row"><span class="kv-key">验证用例</span><span class="kv-val">${esc(title)}</span></div>
-      <div class="kv-row"><span class="kv-key">网络策略</span><span class="kv-val">${networkMode === 'strict_offline' ? '纯断网确定性执行' : '仅允许经独立出口代理访问内网网关'}</span></div>
-      <div class="kv-row"><span class="kv-key">资源上限</span><span class="kv-val">超时 60s / 内存 512MB / 64 进程</span></div>
-    </div>
-    <div style="margin-bottom:14px;font-size:12.5px;color:var(--ink-secondary);">
-      ${assertions.map((a) => `<div style="margin-bottom:4px;">• ${esc(a)}</div>`).join('')}
-    </div>
-    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:18px;">
-      <input type="checkbox" id="confirmBoundaryChk" checked />
-      <span>我已确认上述执行范围与资源配额</span>
-    </label>
-    <div style="display:flex;justify-content:flex-end;gap:8px;">
-      <button class="btn" id="cancelDlgBtn">取消</button>
-      <button class="btn btn-primary" id="submitDlgBtn">确认并运行</button>
-    </div>
-  `);
+function loadRedactionPreset(key) {
+  const preset = REDACTION_PRESETS[key] || REDACTION_PRESETS.claudeUnknown;
+  $('rawPayloadInput').value = JSON.stringify(preset.payload, null, 2);
+  updateRedactionSandbox();
+}
 
-  document.getElementById('cancelDlgBtn').onclick = hideModal;
-  document.getElementById('submitDlgBtn').onclick = () => {
-    if (!document.getElementById('confirmBoundaryChk').checked) {
-      toast('请先勾选确认安全边界');
+function renderIngestView() {
+  renderSdkSnippet();
+  renderAssetBudget();
+  if (!$('rawPayloadInput').value.trim()) {
+    loadRedactionPreset('claudeUnknown');
+  } else {
+    updateRedactionSandbox();
+  }
+}
+
+/* ---------- Global Event Wiring ---------- */
+function stepSelectedTrace(delta) {
+  const runs = getFilteredRuns();
+  if (!runs.length) return;
+  const idx = runs.findIndex((r) => r.id === state.selectedRunId);
+  const nextIdx = idx === -1 ? 0 : Math.max(0, Math.min(runs.length - 1, idx + delta));
+  const target = runs[nextIdx];
+  if (!target) return;
+  state.selectedRunId = target.id;
+  const defSpan = getDefaultSpanForRun(target);
+  state.selectedSpanId = defSpan ? defSpan.id : null;
+  state.drawerOpen = true;
+  stopReplay();
+  state.replayProgress = 1;
+  renderTracesView();
+}
+
+function bindEvents() {
+  // Rail navigation
+  document.querySelectorAll('.rail-btn[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => setView(btn.dataset.view));
+  });
+
+  $('brandResetBtn').addEventListener('click', () => setView('traces'));
+
+  // Theme toggle
+  $('themeToggleBtn').addEventListener('click', () => {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = state.theme;
+  });
+
+  // Project switch
+  $('projectSelect').addEventListener('change', (e) => switchProject(e.target.value));
+
+  // Live tail
+  $('liveTailBtn').addEventListener('click', injectLiveTrace);
+
+  // Trace search & filters
+  $('searchInput').addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    renderTracesTable();
+  });
+
+  $('statusFilterPills').addEventListener('click', (e) => {
+    const btn = e.target.closest('.filter-pill');
+    if (!btn) return;
+    state.statusFilter = btn.dataset.status;
+    document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('is-active', b === btn));
+    renderTracesTable();
+  });
+
+  $('clusterStrip').addEventListener('click', (e) => {
+    const btn = e.target.closest('.cluster-chip');
+    if (!btn) return;
+    state.clusterFilter = btn.dataset.cluster || null;
+    renderClusterStrip();
+    renderTracesTable();
+    const runs = getFilteredRuns();
+    if (runs.length && !runs.some((r) => r.id === state.selectedRunId)) {
+      state.selectedRunId = runs[0].id;
+      state.selectedSpanId = getDefaultSpanForRun(runs[0])?.id || null;
+      renderTraceDrawer();
+    }
+  });
+
+  // Click trace row
+  $('tracesTableBody').addEventListener('click', (e) => {
+    const row = e.target.closest('.trace-row');
+    if (!row) return;
+    state.selectedRunId = row.dataset.runId;
+    const run = getSelectedRun();
+    state.selectedSpanId = getDefaultSpanForRun(run)?.id || null;
+    state.drawerOpen = true;
+    stopReplay();
+    state.replayProgress = 1;
+    renderTracesView();
+  });
+
+  // Drawer top controls
+  $('prevTraceBtn').addEventListener('click', () => stepSelectedTrace(-1));
+  $('nextTraceBtn').addEventListener('click', () => stepSelectedTrace(1));
+  $('addEvalBtn').addEventListener('click', addCurrentRunToEval);
+  $('drawerExpandBtn').addEventListener('click', () => {
+    state.drawerMaximized = !state.drawerMaximized;
+    syncDrawerLayoutClasses();
+    if (state.spanMode === 'waterfall') requestAnimationFrame(positionPlayhead);
+  });
+  $('drawerCloseBtn').addEventListener('click', () => {
+    state.drawerOpen = false;
+    state.drawerMaximized = false;
+    stopReplay();
+    renderTracesView();
+  });
+  $('drawerMobileBackBtn').addEventListener('click', () => {
+    state.drawerOpen = false;
+    stopReplay();
+    renderTracesView();
+  });
+
+  // Span mode toggle (Tree vs Waterfall)
+  document.querySelectorAll('.seg-btn[data-span-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.spanMode = btn.dataset.spanMode;
+      stopReplay();
+      state.replayProgress = 1;
+      renderTraceDrawer();
+    });
+  });
+
+  $('spanSearchInput').addEventListener('input', (e) => {
+    state.spanSearch = e.target.value;
+    const run = getSelectedRun();
+    if (run) renderSpanList(run);
+  });
+
+  // Replay controls
+  $('replayPlayBtn').addEventListener('click', toggleReplay);
+  $('replaySpeedBtn').addEventListener('click', () => {
+    state.replaySpeed = state.replaySpeed === 1 ? 2 : state.replaySpeed === 2 ? 4 : 1;
+    $('replaySpeedBtn').textContent = `${state.replaySpeed}x`;
+  });
+  $('replayScrubInput').addEventListener('input', (e) => {
+    stopReplay();
+    const run = getSelectedRun();
+    if (!run) return;
+    state.replayProgress = Number(e.target.value) / 1000;
+    $('replayTimeText').textContent = fmtMs(run.durationMs * state.replayProgress);
+    $('replayPlayBtn').textContent = '播放';
+    updateWaterfallReplayDom(run);
+  });
+
+  // Click span node in tree or waterfall
+  $('spanTreeContainer').addEventListener('click', (e) => {
+    const node = e.target.closest('[data-span-id]');
+    if (!node) return;
+    state.selectedSpanId = node.dataset.spanId;
+    const run = getSelectedRun();
+    if (run) {
+      renderSpanList(run);
+      renderSpanInspector(run, getSelectedSpan(run));
+    }
+  });
+
+  // Inspector tabs & internal actions
+  document.querySelectorAll('.insp-tab[data-insp-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.inspectorTab = btn.dataset.inspTab;
+      const run = getSelectedRun();
+      if (run) renderSpanInspector(run, getSelectedSpan(run));
+    });
+  });
+
+  $('spanDetailBody').addEventListener('click', (e) => {
+    const jump = e.target.closest('[data-jump-span]');
+    if (jump) {
+      state.selectedSpanId = jump.dataset.jumpSpan;
+      const run = getSelectedRun();
+      if (run) {
+        renderSpanList(run);
+        renderSpanInspector(run, getSelectedSpan(run));
+      }
       return;
     }
-    const proj = getProject();
-    if (!proj.evals.cases.some((c) => c.title === title)) {
-      const newId = 'case_' + Date.now().toString(36);
-      proj.evals.cases.unshift({
-        id: newId,
-        title,
-        networkMode,
-        timeoutSec: 60,
-        memoryMb: 512,
-        stability: '3 / 3 通过',
-        status: 'pass',
-        durationMs: 5840,
-        deltaText: '刚刚验证通过',
-        assertions: assertions.map((txt) => ({ name: txt, passed: true, evidence: '受限 Worker 确定性断言通过（原型预览）' }))
-      });
-      state.expandedEvalId = newId;
+    if (e.target.closest('#openSandboxFromInspBtn')) {
+      setView('ingest');
     }
-    hideModal();
-    state.view = 'evals';
-    toast('已提交受限回归验证（原型交互演示）');
-    render();
-  };
+  });
+
+  // Evals interactions
+  $('runEvalBtn').addEventListener('click', runIsolatedEvalDemo);
+  $('evalMatrixBody').addEventListener('click', (e) => {
+    const row = e.target.closest('.eval-row');
+    if (!row) return;
+    state.selectedEvalCaseId = row.dataset.evalId;
+    renderEvalsView();
+  });
+  $('evalCaseInspector').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-open-run]');
+    if (!btn) return;
+    state.selectedRunId = btn.dataset.openRun;
+    const run = getSelectedRun();
+    state.selectedSpanId = getDefaultSpanForRun(run)?.id || null;
+    state.drawerOpen = true;
+    setView('traces');
+  });
+
+  // Ingest interactions
+  $('sdkTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.sdk-tab');
+    if (!btn) return;
+    state.sdkTab = btn.dataset.sdk;
+    renderSdkSnippet();
+  });
+
+  $('copySnippetBtn').addEventListener('click', async () => {
+    const text = $('sdkCodeBlock').textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('已复制接入配置到剪贴板');
+    } catch {
+      showToast('请手动选中代码块复制');
+    }
+  });
+
+  document.querySelectorAll('[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => loadRedactionPreset(btn.dataset.preset));
+  });
+
+  $('rawPayloadInput').addEventListener('input', updateRedactionSandbox);
+
+  // Keyboard shortcuts (Braintrust style ↑/↓ navigation & Esc close drawer)
+  window.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (state.view !== 'traces') return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      stepSelectedTrace(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      stepSelectedTrace(-1);
+    } else if (e.key === 'Escape' && state.drawerOpen) {
+      state.drawerOpen = false;
+      state.drawerMaximized = false;
+      stopReplay();
+      renderTracesView();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    syncDrawerLayoutClasses();
+    if (state.view === 'traces' && state.spanMode === 'waterfall') {
+      requestAnimationFrame(positionPlayhead);
+    }
+  });
 }
 
-function openCmd() {
-  document.getElementById('cmdBackdrop').classList.remove('hidden');
-  const inp = document.getElementById('cmdInput');
-  inp.value = '';
-  renderCmdList('');
-  inp.focus();
-}
-function closeCmd() {
-  document.getElementById('cmdBackdrop').classList.add('hidden');
+function renderAll() {
+  renderProjectSelect();
+  setView(state.view);
 }
 
-function renderCmdList(q) {
-  const proj = getProject();
-  const low = q.trim().toLowerCase();
-  const items = [
-    ...proj.runs.map((r) => ({
-      label: r.title,
-      tag: r.host,
-      action: () => {
-        state.selectedRunId = r.id;
-        state.selectedSpanId = null;
-        state.view = 'debugger';
-        render();
-      }
-    })),
-    { label: '前往：运行与异常总览', tag: '页面', action: () => { state.view = 'overview'; render(); } },
-    { label: '前往：回归验证中心', tag: '页面', action: () => { state.view = 'evals'; render(); } },
-    { label: '前往：接入与安全合规', tag: '页面', action: () => { state.view = 'connect'; render(); } },
-    { label: `切换外观（当前：${state.theme === 'light' ? '浅色' : '暗夜'}）`, tag: '主题', action: () => { state.theme = state.theme === 'light' ? 'dark' : 'light'; updateChrome(); } }
-  ].filter((x) => !low || x.label.toLowerCase().includes(low) || x.tag.toLowerCase().includes(low));
-
-  const box = document.getElementById('cmdList');
-  box.innerHTML = items
-    .map((x, idx) => `<button class="cmd-row" data-ci="${idx}"><span>${esc(x.label)}</span><span class="tag tag-neutral">${esc(x.tag)}</span></button>`)
-    .join('');
-  box.querySelectorAll('.cmd-row').forEach((b) => {
-    b.onclick = () => {
-      closeCmd();
-      items[Number(b.dataset.ci)].action();
-    };
-  });
+// Default mobile view starts on list so user sees traces cleanly first
+if (window.matchMedia('(max-width: 820px)').matches) {
+  state.drawerOpen = false;
 }
 
-/* ==================== BINDINGS & RENDER ==================== */
-function bindEvents() {
-  document.querySelectorAll('[data-range]').forEach((b) => {
-    b.onclick = () => {
-      state.range = b.dataset.range;
-      render();
-    };
-  });
-  document.querySelectorAll('[data-go-view]').forEach((b) => {
-    b.onclick = () => {
-      state.view = b.dataset.goView;
-      render();
-    };
-  });
-  document.querySelectorAll('[data-open-run]').forEach((el) => {
-    el.onclick = (e) => {
-      if (e.target.closest('[data-create-eval-cluster]') || e.target.closest('[data-mute-cluster]')) return;
-      state.selectedRunId = el.dataset.openRun;
-      state.selectedSpanId = null;
-      state.showAllSteps = false;
-      state.view = 'debugger';
-      render();
-    };
-  });
-  document.querySelectorAll('[data-mute-cluster]').forEach((b) => {
-    b.onclick = (e) => {
-      e.stopPropagation();
-      state.mutedClusters.add(b.dataset.muteCluster);
-      toast('已忽略该类异常归因');
-      render();
-    };
-  });
-  document.querySelectorAll('[data-create-eval-cluster]').forEach((b) => {
-    b.onclick = (e) => {
-      e.stopPropagation();
-      const c = getProject().clusters.find((x) => x.id === b.dataset.createEvalCluster);
-      if (c) openEvalConfirmModal(c.suggestedEval.title, c.suggestedEval.assertions);
-    };
-  });
-  document.querySelectorAll('[data-rstatus]').forEach((b) => {
-    b.onclick = () => {
-      state.runStatusFilter = b.dataset.rstatus;
-      render();
-    };
-  });
-  document.querySelectorAll('[data-rhost]').forEach((b) => {
-    b.onclick = () => {
-      state.runHostFilter = b.dataset.rhost;
-      render();
-    };
-  });
-  const qInp = document.getElementById('runSearchInput');
-  if (qInp) {
-    qInp.oninput = () => {
-      state.runQuery = qInp.value;
-      render();
-      const next = document.getElementById('runSearchInput');
-      if (next) {
-        next.focus();
-        next.setSelectionRange(next.value.length, next.value.length);
-      }
-    };
-  }
-  const swSel = document.getElementById('switchRunSelect');
-  if (swSel) {
-    swSel.onchange = () => {
-      state.selectedRunId = swSel.value;
-      state.selectedSpanId = null;
-      state.showAllSteps = false;
-      render();
-    };
-  }
-  const saveRunBtn = document.getElementById('saveRunEvalBtn');
-  if (saveRunBtn) {
-    saveRunBtn.onclick = () => {
-      const proj = getProject();
-      const run = proj.runs.find((r) => r.id === state.selectedRunId) || proj.runs[0];
-      const clu = proj.clusters.find((c) => c.id === run.clusterId);
-      openEvalConfirmModal(
-        clu?.suggestedEval?.title || `回归防护：${run.title}`,
-        clu?.suggestedEval?.assertions || ['端到端耗时 <= 10s', '无连续工具报错循环']
-      );
-    };
-  }
-  document.querySelectorAll('[data-wf-mode]').forEach((b) => {
-    b.onclick = () => {
-      state.showAllSteps = b.dataset.wfMode === 'all';
-      render();
-    };
-  });
-  const expFold = document.getElementById('expandFoldBtn');
-  if (expFold) {
-    expFold.onclick = () => {
-      state.showAllSteps = true;
-      render();
-    };
-  }
-  document.querySelectorAll('[data-select-span]').forEach((el) => {
-    el.onclick = () => {
-      state.selectedSpanId = el.dataset.selectSpan;
-      render();
-    };
-  });
-  document.querySelectorAll('[data-insp]').forEach((b) => {
-    b.onclick = () => {
-      state.inspectorTab = b.dataset.insp;
-      render();
-    };
-  });
-  document.querySelectorAll('[data-toggle-eval]').forEach((el) => {
-    el.onclick = (e) => {
-      if (e.target.closest('[data-run-single-eval]')) return;
-      state.expandedEvalId = state.expandedEvalId === el.dataset.toggleEval ? null : el.dataset.toggleEval;
-      render();
-    };
-  });
-  document.querySelectorAll('[data-run-single-eval]').forEach((b) => {
-    b.onclick = (e) => {
-      e.stopPropagation();
-      const c = getProject().evals.cases.find((x) => x.id === b.dataset.runSingleEval);
-      if (c) openEvalConfirmModal(c.title, c.assertions.map((a) => a.name), c.networkMode);
-    };
-  });
-  const runAllBtn = document.getElementById('runAllEvalsBtn');
-  if (runAllBtn) {
-    runAllBtn.onclick = () => {
-      const proj = getProject();
-      openEvalConfirmModal(
-        `全量回归套件（${proj.evals.cases.length} 条用例）`,
-        proj.evals.cases.map((c) => c.title)
-      );
-    };
-  }
-  document.querySelectorAll('[data-sdk]').forEach((b) => {
-    b.onclick = () => {
-      state.sdkTab = b.dataset.sdk;
-      render();
-    };
-  });
-  const cpBtn = document.getElementById('copySdkBtn');
-  if (cpBtn) {
-    cpBtn.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(document.getElementById('sdkCodePre').textContent);
-        toast('已复制接入配置');
-      } catch {
-        toast('请手动复制代码块');
-      }
-    };
-  }
-}
-
-function render() {
-  updateChrome();
-  const main = document.getElementById('mainView');
-  if (state.view === 'overview') main.innerHTML = renderOverview();
-  else if (state.view === 'debugger') main.innerHTML = renderDebugger();
-  else if (state.view === 'evals') main.innerHTML = renderEvals();
-  else if (state.view === 'connect') main.innerHTML = renderConnect();
-  bindEvents();
-}
-
-// Static shell bindings
-document.querySelectorAll('.nav-item').forEach((btn) => {
-  btn.onclick = () => {
-    state.view = btn.dataset.view;
-    closeDrawer();
-    render();
-  };
-});
-document.getElementById('brandBtn').onclick = () => {
-  state.view = 'overview';
-  closeDrawer();
-  render();
-};
-document.getElementById('projectSelect').onchange = (e) => {
-  state.projectId = e.target.value;
-  const proj = getProject();
-  state.selectedRunId = proj.runs[0]?.id || null;
-  state.selectedSpanId = null;
-  state.runHostFilter = 'all';
-  state.runStatusFilter = 'all';
-  render();
-};
-document.getElementById('currencyBtn').onclick = () => {
-  state.currency = state.currency === 'CNY' ? 'USD' : 'CNY';
-  render();
-};
-document.getElementById('themeBtn').onclick = () => {
-  state.theme = state.theme === 'light' ? 'dark' : 'light';
-  updateChrome();
-};
-document.getElementById('mobileMenuBtn').onclick = () => {
-  document.getElementById('sidebar').classList.add('open');
-  document.getElementById('drawerScrim').classList.remove('hidden');
-};
-document.getElementById('drawerScrim').onclick = closeDrawer;
-document.getElementById('cmdBtn').onclick = openCmd;
-document.getElementById('mobileSearchBtn').onclick = openCmd;
-document.getElementById('cmdBackdrop').onclick = (e) => {
-  if (e.target.id === 'cmdBackdrop') closeCmd();
-};
-document.getElementById('cmdInput').oninput = (e) => renderCmdList(e.target.value);
-document.getElementById('modalBackdrop').onclick = (e) => {
-  if (e.target.id === 'modalBackdrop') hideModal();
-};
-window.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    openCmd();
-  } else if (e.key === 'Escape') {
-    closeCmd();
-    hideModal();
-    closeDrawer();
-  }
-});
-
-render();
+bindEvents();
+renderAll();
