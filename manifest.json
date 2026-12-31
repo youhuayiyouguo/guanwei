@@ -1,0 +1,74 @@
+{
+  "buildVersion": "0.3.0",
+  "sourceDir": "web/src",
+  "generatedAt": "2026-12-31T06:52:57.484Z",
+  "fileCount": 13,
+  "totalBytes": 245278,
+  "files": [
+    {
+      "path": "app.mjs",
+      "bytes": 49538,
+      "sha256": "8e2193b286b7c9b19dc2f2bd051691bf097ac25dec886569256d348989fe15b5"
+    },
+    {
+      "path": "core/diagnostics.mjs",
+      "bytes": 16143,
+      "sha256": "a09a9952027e0ffefae0deefa55586b70833ec37c6fcde74ab6f81f0297d9d50"
+    },
+    {
+      "path": "core/metrics.mjs",
+      "bytes": 8547,
+      "sha256": "65efc65e8eb5d24da7ae8525d5f16e657133d55c0ee5daf295f8b0221fd0866e"
+    },
+    {
+      "path": "core/redaction.mjs",
+      "bytes": 9024,
+      "sha256": "013c9cd09c35ef8ef3a84a481d74408e12c45a598df13a2bc0931d8b4197fe29"
+    },
+    {
+      "path": "core/schema.mjs",
+      "bytes": 8555,
+      "sha256": "7ffb40748388bc8613e6047e5f13c87a12fa19101060bf0897e1c7fc1c2a836f"
+    },
+    {
+      "path": "core/trace-tree.mjs",
+      "bytes": 7885,
+      "sha256": "53e88f36905928c46f20e24c8e05491191554b4276523b1f2d84de7473fde9e3"
+    },
+    {
+      "path": "data-legacy.mjs",
+      "bytes": 45696,
+      "sha256": "458554be1488f1fffc9df4cac6ba2ed20cfb1953acd982fe7776d5ac75fb26b6"
+    },
+    {
+      "path": "data.mjs",
+      "bytes": 37178,
+      "sha256": "b9d9a883afccd128eae3b4b52db39ed320ee703e0450909827a5feeac927421c"
+    },
+    {
+      "path": "favicon.svg",
+      "bytes": 423,
+      "sha256": "5536ec21142a0c774134efd76968ba6ea87aaa8d7437a6c3e4f354e05ea81925"
+    },
+    {
+      "path": "index.html",
+      "bytes": 19075,
+      "sha256": "c86213c8c8b4cac666de09ce571a52998dcb91230922205eeb03808509d8442b"
+    },
+    {
+      "path": "sources/source-contract.mjs",
+      "bytes": 6151,
+      "sha256": "76abf855e4f91d14f955fe9df24d4c08c99efae98893a80531771f46f9c2d422"
+    },
+    {
+      "path": "sources/static-source.mjs",
+      "bytes": 2083,
+      "sha256": "a32f3e3c8bfcf5eee0704f6be2446660930760656c17bda3cd8884f21e038a41"
+    },
+    {
+      "path": "styles.css",
+      "bytes": 34980,
+      "sha256": "ae0a45e1ba1ed4b101cfe5edb8244bc982f25367f160f1c45166435b4a715266"
+    }
+  ]
+}

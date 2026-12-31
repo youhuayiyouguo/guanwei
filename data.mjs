@@ -985,3 +985,10 @@ export const REDACTION_PRESETS = {
     }
   }
 };
+
+/**
+ * 兼容层（M1 底座）：保留主干 static-demo 数据源契约与既有核心引擎测试所使用的数据集。
+ * 新版工作台 UI 使用本文件上方的 PROJECTS / ASSET_INVENTORY / SDK_SNIPPETS / REDACTION_PRESETS；
+ * `web/src/sources/static-source.mjs` 与 `docs/architecture-v1.5.md` 描述的 DataSource 契约继续复用 legacy 数据集。
+ */
+export { DATASET, PRICING_TABLE, DATASET_VERSION, SDK_GUIDES } from './data-legacy.mjs';

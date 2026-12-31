@@ -56,16 +56,25 @@ function getProject() {
   return PROJECTS[state.projectId];
 }
 
-function getFilteredRuns() {
-  const proj = getProject();
-  const q = state.searchQuery.trim().toLowerCase();
-  return proj.runs.filter((run) => {
-    if (state.statusFilter === 'issue' && run.status === 'ok') return false;
-    if (state.statusFilter === 'ok' && run.status !== 'ok') return false;
-    if (state.clusterFilter && run.clusterId !== state.clusterFilter) return false;
+export function filterRuns(runs, { statusFilter = 'all', clusterFilter = null, searchQuery = '' } = {}) {
+  const list = Array.isArray(runs) ? runs : [];
+  const q = String(searchQuery || '').trim().toLowerCase();
+  return list.filter((run) => {
+    if (statusFilter === 'issue' && run.status === 'ok') return false;
+    if (statusFilter === 'ok' && run.status !== 'ok') return false;
+    if (clusterFilter && run.clusterId !== clusterFilter) return false;
     if (!q) return true;
     const hay = `${run.title} ${run.host} ${run.model} ${run.issueTag} ${run.traceShortId} ${run.protocol}`.toLowerCase();
     return hay.includes(q);
+  });
+}
+
+function getFilteredRuns() {
+  const proj = getProject();
+  return filterRuns(proj.runs, {
+    statusFilter: state.statusFilter,
+    clusterFilter: state.clusterFilter,
+    searchQuery: state.searchQuery
   });
 }
 
@@ -74,9 +83,13 @@ function getSelectedRun() {
   return proj.runs.find((r) => r.id === state.selectedRunId) || proj.runs[0] || null;
 }
 
-function getDefaultSpanForRun(run) {
-  if (!run || !run.spans.length) return null;
+export function pickDefaultSpan(run) {
+  if (!run || !Array.isArray(run.spans) || !run.spans.length) return null;
   return run.spans.find((s) => s.isEvidence) || run.spans.find((s) => s.status !== 'ok') || run.spans[0];
+}
+
+function getDefaultSpanForRun(run) {
+  return pickDefaultSpan(run);
 }
 
 function getSelectedSpan(run) {
@@ -84,23 +97,41 @@ function getSelectedSpan(run) {
   return run.spans.find((s) => s.id === state.selectedSpanId) || getDefaultSpanForRun(run);
 }
 
-function fmtMs(ms) {
+export function fmtMs(ms) {
   if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
   return `${Math.round(ms)}ms`;
 }
 
-function fmtTokens(n) {
+export function fmtTokens(n) {
   if (!n) return '0';
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
 }
 
-function escapeHtml(str) {
+export function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/**
+ * 严格 CSP（style-src 'self'）兼容：禁止在 innerHTML 中写入内联 style 属性，
+ * 动态几何量通过 data-* 传递后在 DOM 挂载完成时经 CSSOM（style.setProperty）写入。
+ */
+function applyDynamicGeometry(root) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  root.querySelectorAll('[data-indent]').forEach((el) => {
+    el.style.setProperty('--indent', `${Number(el.dataset.indent) || 0}px`);
+  });
+  root.querySelectorAll('[data-wf-left]').forEach((el) => {
+    el.style.setProperty('--wf-left', `${Number(el.dataset.wfLeft) || 0}%`);
+    el.style.setProperty('--wf-width', `${Number(el.dataset.wfWidth) || 0}%`);
+  });
+  root.querySelectorAll('[data-eval-width]').forEach((el) => {
+    el.style.setProperty('--eval-width', `${Number(el.dataset.evalWidth) || 0}%`);
+  });
 }
 
 function showToast(msg) {
@@ -288,7 +319,7 @@ function renderTraceDrawer() {
       </div>
       <div class="s-metric">
         <span class="s-label">接入协议</span>
-        <span class="s-val mono" style="font-weight:500;font-size:11.5px;">${escapeHtml(run.protocol)}</span>
+        <span class="s-val mono s-val-protocol">${escapeHtml(run.protocol)}</span>
       </div>
     </div>
     <div class="summary-evals">
@@ -344,7 +375,7 @@ function renderSpanList(run) {
         const errPart = sp.errorCode ? `<span class="badge badge-danger">× ${escapeHtml(sp.errorCode)}</span>` : '';
         const unparsedPart = sp.unparsedMeta ? `<span class="badge badge-teal">unparsed_meta</span>` : '';
 
-        return `<div class="span-node ${selected} ${evidence}" data-span-id="${sp.id}" style="margin-left:${indent}px">
+        return `<div class="span-node ${selected} ${evidence}" data-span-id="${sp.id}" data-indent="${indent}">
           <div class="span-node-top">
             <div class="span-name-wrap">
               <span class="kind-tag ${kindClass}">${kindLabel}</span>
@@ -362,6 +393,7 @@ function renderSpanList(run) {
         </div>`;
       })
       .join('');
+    applyDynamicGeometry(container);
     return;
   }
 
@@ -389,7 +421,7 @@ function renderSpanList(run) {
       return `<div class="wf-row ${selected} ${isFuture}" data-span-id="${sp.id}" data-start-ms="${sp.startMs}">
         <div class="wf-label" title="${escapeHtml(sp.name)}">${escapeHtml(sp.name)}</div>
         <div class="wf-track">
-          <div class="wf-bar ${barClass}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"></div>
+          <div class="wf-bar ${barClass}" data-wf-left="${leftPct.toFixed(2)}" data-wf-width="${widthPct.toFixed(2)}"></div>
           <span class="wf-bar-time">${fmtMs(sp.durationMs)}</span>
         </div>
       </div>`;
@@ -414,6 +446,7 @@ function renderSpanList(run) {
       </div>
     </div>
   `;
+  applyDynamicGeometry(container);
 
   positionPlayhead();
   requestAnimationFrame(positionPlayhead);
@@ -515,7 +548,7 @@ function renderSpanInspector(run, span) {
         </div>
         <div class="info-card-body">
           <p>${escapeHtml(span.summary)}</p>
-          <div class="kv-grid" style="margin-top:10px;">
+          <div class="kv-grid kv-grid-spaced">
             <div class="kv-item">
               <span class="kv-k">节点类型</span>
               <span class="kv-v">${span.kind.toUpperCase()}</span>
@@ -581,9 +614,9 @@ function renderSpanInspector(run, span) {
               <span class="kv-v">${rs.keptMetaKeys} 项</span>
             </div>
           </div>
-          <p style="margin-top:10px;"><strong>已拦截字段：</strong>${rs.droppedFields.map((f) => `<code>${escapeHtml(f)}</code>`).join('、')}</p>
+          <p class="info-card-note"><strong>已拦截字段：</strong>${rs.droppedFields.map((f) => `<code>${escapeHtml(f)}</code>`).join('、')}</p>
           <p>如需针对本故障构造回归用例夹具，请通过本机采集器执行脱敏打包并经人工勾选确认。</p>
-          <button class="btn-secondary btn-xs" id="openSandboxFromInspBtn" type="button" style="margin-top:6px;">打开 Dry-Run 脱敏沙盒验证</button>
+          <button class="btn-secondary btn-xs insp-sandbox-btn" id="openSandboxFromInspBtn" type="button">打开 Dry-Run 脱敏沙盒验证</button>
         </div>
       </div>
 
@@ -602,31 +635,13 @@ function renderSpanInspector(run, span) {
   }
 
   // Raw protocol metadata fields (strictly metadata-only JSON)
-  const rawMeta = {
-    trace_id: run.traceShortId,
-    span_id: span.id,
-    parent_span_id: span.parentId,
-    host: run.host,
-    protocol: run.protocol,
-    kind: span.kind,
-    name: span.name,
-    start_offset_ms: span.startMs,
-    duration_ms: span.durationMs,
-    status: span.status,
-    error_code: span.errorCode || null,
-    model: span.model || run.model,
-    tokens_in: span.tokensIn ?? null,
-    tokens_out: span.tokensOut ?? null,
-    output_bytes: span.outputBytes ?? null,
-    content_policy: 'metadata-only',
-    unparsed_meta: span.unparsedMeta || null
-  };
+  const rawMeta = buildTraceRawMeta(run, span);
 
   body.innerHTML = `
     <div class="info-card">
       <div class="info-card-head">
         <span>归一化 OTLP / 适配器元数据（零正文）</span>
-        <span class="mono" style="font-size:11px;color:var(--ink-muted);">${escapeHtml(run.protocol)}</span>
+        <span class="mono protocol-inline">${escapeHtml(run.protocol)}</span>
       </div>
       <div class="info-card-body">
         <pre class="code-block">${escapeHtml(JSON.stringify(rawMeta, null, 2))}</pre>
@@ -809,6 +824,35 @@ function injectLiveTrace() {
 }
 
 /* ---------- VIEW 2: EVALS DIFF MATRIX ---------- */
+export function computeEvalDeltas(ev = {}) {
+  const passDelta = ev.passRateAfter - ev.passRateBefore;
+  const durDeltaPct = Math.round(((ev.avgDurationAfterMs - ev.avgDurationBeforeMs) / ev.avgDurationBeforeMs) * 100);
+  const costDeltaPct = Math.round(((ev.avgCostAfterCny - ev.avgCostBeforeCny) / ev.avgCostBeforeCny) * 100);
+  return { passDelta, durDeltaPct, costDeltaPct };
+}
+
+export function buildTraceRawMeta(run = {}, span = {}) {
+  return {
+    trace_id: run.traceShortId,
+    span_id: span.id,
+    parent_span_id: span.parentId,
+    host: run.host,
+    protocol: run.protocol,
+    kind: span.kind,
+    name: span.name,
+    start_offset_ms: span.startMs,
+    duration_ms: span.durationMs,
+    status: span.status,
+    error_code: span.errorCode || null,
+    model: span.model || run.model,
+    tokens_in: span.tokensIn ?? null,
+    tokens_out: span.tokensOut ?? null,
+    output_bytes: span.outputBytes ?? null,
+    content_policy: 'metadata-only',
+    unparsed_meta: span.unparsedMeta || null
+  };
+}
+
 function renderEvalsView() {
   const proj = getProject();
   const ev = proj.evals;
@@ -819,9 +863,7 @@ function renderEvalsView() {
   runBtn.disabled = state.evalRunning;
   runBtn.textContent = state.evalRunning ? '受限容器运行中…' : '运行隔离回归';
 
-  const passDelta = ev.passRateAfter - ev.passRateBefore;
-  const durDeltaPct = Math.round(((ev.avgDurationAfterMs - ev.avgDurationBeforeMs) / ev.avgDurationBeforeMs) * 100);
-  const costDeltaPct = Math.round(((ev.avgCostAfterCny - ev.avgCostBeforeCny) / ev.avgCostBeforeCny) * 100);
+  const { passDelta, durDeltaPct, costDeltaPct } = computeEvalDeltas(ev);
 
   $('evalMetricStrip').innerHTML = `
     <div class="metric-cell">
@@ -841,7 +883,7 @@ function renderEvalsView() {
     </div>
     <div class="metric-cell">
       <span class="m-label">执行安全边界</span>
-      <div class="m-main" style="font-size:14px;">0 越权请求 <span class="badge badge-teal">受限容器</span></div>
+      <div class="m-main m-main-sm">0 越权请求 <span class="badge badge-teal">受限容器</span></div>
       <span class="m-sub">只读根文件系统 · 无 DB 凭证</span>
     </div>
   `;
@@ -865,11 +907,11 @@ function renderEvalsView() {
 
       return `<tr class="eval-row ${selected}" data-eval-id="${c.id}">
         <td>
-          <div style="font-weight:500;">${escapeHtml(c.title)}</div>
-          <div style="font-size:11px;color:var(--ink-muted);margin-top:2px;">${escapeHtml(c.deltaText)}</div>
+          <div class="eval-case-title">${escapeHtml(c.title)}</div>
+          <div class="eval-case-delta">${escapeHtml(c.deltaText)}</div>
           ${
             pct != null
-              ? `<div class="eval-progress-bar"><div class="eval-progress-fill" style="width:${pct}%"></div></div>`
+              ? `<div class="eval-progress-bar"><div class="eval-progress-fill" data-eval-width="${pct}"></div></div>`
               : ''
           }
         </td>
@@ -881,6 +923,7 @@ function renderEvalsView() {
       </tr>`;
     })
     .join('');
+  applyDynamicGeometry($('evalMatrixBody'));
 
   const selectedCase = ev.cases.find((c) => c.id === state.selectedEvalCaseId) || ev.cases[0];
   renderEvalInspector(selectedCase);
@@ -899,7 +942,7 @@ function renderEvalInspector(c) {
       : 'allowlisted_internal_gateway（强制经独立 Egress Proxy 审计放行）';
 
   pane.innerHTML = `
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+    <div class="eval-insp-head">
       <div>
         <h2 class="panel-title">${escapeHtml(c.title)}</h2>
         <p class="panel-desc">${escapeHtml(c.deltaText)}</p>
@@ -910,13 +953,13 @@ function renderEvalInspector(c) {
     <div class="info-card info-card-teal">
       <div class="info-card-head">
         <span>受限容器执行边界</span>
-        <span class="mono" style="font-size:11px;">UID 65532 · ro-rootfs</span>
+        <span class="mono mono-sm">UID 65532 · ro-rootfs</span>
       </div>
       <div class="info-card-body">
         <div class="kv-grid">
           <div class="kv-item">
             <span class="kv-k">网络隔离策略</span>
-            <span class="kv-v" style="font-size:12px;">${escapeHtml(netText)}</span>
+            <span class="kv-v kv-v-sm">${escapeHtml(netText)}</span>
           </div>
           <div class="kv-item">
             <span class="kv-k">资源配额</span>
@@ -1003,7 +1046,7 @@ function renderAssetBudget() {
   $('assetBudgetBody').innerHTML = ASSET_INVENTORY.map((a) => {
     const over = a.tokens > a.limit;
     return `<tr>
-      <td><code style="font-size:11.5px;">${escapeHtml(a.name)}</code></td>
+      <td><code class="code-sm">${escapeHtml(a.name)}</code></td>
       <td>${escapeHtml(a.kind)}</td>
       <td class="col-num">${a.tokens.toLocaleString()} / ${a.limit.toLocaleString()}</td>
       <td><span class="badge ${over ? 'badge-warn' : 'badge-ok'}">${over ? '偏胖' : '健康'}</span></td>
@@ -1011,7 +1054,7 @@ function renderAssetBudget() {
   }).join('');
 }
 
-function redactPayloadObject(obj) {
+export function redactPayloadObject(obj) {
   const kept = {};
   const droppedSensitive = [];
   const unknownFields = [];
@@ -1331,9 +1374,14 @@ function renderAll() {
 }
 
 // Default mobile view starts on list so user sees traces cleanly first
-if (window.matchMedia('(max-width: 820px)').matches) {
-  state.drawerOpen = false;
+function initApp() {
+  if (window.matchMedia('(max-width: 820px)').matches) {
+    state.drawerOpen = false;
+  }
+  bindEvents();
+  renderAll();
 }
 
-bindEvents();
-renderAll();
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  initApp();
+}
