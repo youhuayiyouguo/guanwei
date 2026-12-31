@@ -1,4 +1,12 @@
 import { PROJECTS, ASSET_INVENTORY, SDK_SNIPPETS, REDACTION_PRESETS } from './data.mjs';
+import {
+  isLocalApiAvailable,
+  fetchLocalTraces,
+  fetchLocalTrace,
+  fetchLocalRegressions,
+  buildLocalProject,
+  applyTraceDetailToRun
+} from './local-source.mjs';
 
 const ALLOWED_META_KEYS = new Set([
   'span_id',
@@ -47,12 +55,16 @@ const state = {
   selectedEvalCaseId: 'case_01',
   evalRunning: false,
   evalProgressMap: {},
-  sdkTab: 'cli'
+  sdkTab: 'cli',
+  dataSource: 'demo', // 'demo' | 'local'
+  localProject: null,
+  localLoading: false
 };
 
 const $ = (id) => document.getElementById(id);
 
 function getProject() {
+  if (state.dataSource === 'local' && state.localProject) return state.localProject;
   return PROJECTS[state.projectId];
 }
 
@@ -108,6 +120,12 @@ export function fmtTokens(n) {
   return String(n);
 }
 
+export function fmtCost(run) {
+  if (!run || run.costCny === null || run.costCny === undefined || !Number.isFinite(Number(run.costCny))) return '未定价';
+  const symbol = run.costCurrency === 'USD' ? '$' : '¥';
+  return `${symbol}${Number(run.costCny).toFixed(2)}`;
+}
+
 export function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -148,9 +166,20 @@ function showToast(msg) {
 /* ---------- Project & Navigation ---------- */
 function renderProjectSelect() {
   const sel = $('projectSelect');
-  sel.innerHTML = Object.values(PROJECTS)
+  const source = state.dataSource === 'local' && state.localProject ? [state.localProject] : Object.values(PROJECTS);
+  sel.innerHTML = source
     .map((p) => `<option value="${p.id}" ${p.id === state.projectId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`)
     .join('');
+}
+
+function syncSourceUI() {
+  const btn = $('sourceToggleBtn');
+  if (!btn) return;
+  const isLocal = state.dataSource === 'local';
+  btn.textContent = isLocal ? '数据源：真实本机' : '数据源：内置示例';
+  btn.classList.toggle('is-local', isLocal);
+  btn.setAttribute('aria-pressed', String(isLocal));
+  btn.title = isLocal ? '当前展示本机只读 API 的真实脱敏轨迹，点击切回内置示例' : '当前展示内置合成示例，点击切换到真实本机（只读本机 API）';
 }
 
 function setView(viewName) {
@@ -176,7 +205,96 @@ function setView(viewName) {
   if (viewName === 'ingest') renderIngestView();
 }
 
+/* ---------- Data source: built-in demo vs. local read-only API ---------- */
+async function ensureLocalRunDetail(runId) {
+  if (state.dataSource !== 'local' || !state.localProject) return;
+  const run = state.localProject.runs.find((item) => item.id === runId);
+  if (!run || run.detailLoaded) return;
+  try {
+    const detail = await fetchLocalTrace(runId);
+    applyTraceDetailToRun(run, detail);
+  } catch (error) {
+    run.detailLoaded = true;
+    run.spans = run.spans || [];
+    run.issueTag = `详情加载失败：${error && error.message ? error.message : '未知错误'}`;
+  }
+}
+
+async function switchDataSource(nextSource) {
+  if (nextSource === 'local') {
+    if (state.dataSource === 'local') return;
+    if (!isLocalApiAvailable(document)) {
+      showToast('当前离线托管环境未检测到本机 API，继续使用内置示例（零网络请求）');
+      return;
+    }
+    state.localLoading = true;
+    try {
+      const [list, regressions] = await Promise.all([fetchLocalTraces(), fetchLocalRegressions().catch(() => [])]);
+      const projectId = list?.project_id || 'guanwei-local';
+      state.localProject = buildLocalProject({ projectId, items: list?.items || [], regressions });
+      state.dataSource = 'local';
+      state.localLoading = false;
+      state.projectId = 'local';
+      state.clusterFilter = null;
+      state.statusFilter = 'all';
+      state.searchQuery = '';
+      state.spanSearch = '';
+      $('searchInput').value = '';
+      state.evalRunning = false;
+      state.evalProgressMap = {};
+      state.selectedEvalCaseId = state.localProject.evals.cases[0]?.id || null;
+      const firstRun = state.localProject.runs[0];
+      state.selectedRunId = firstRun ? firstRun.id : null;
+      if (firstRun) await ensureLocalRunDetail(firstRun.id);
+      state.selectedSpanId = firstRun ? getDefaultSpanForRun(firstRun)?.id || null : null;
+      stopReplay();
+      state.replayProgress = 1;
+      state.drawerOpen = true;
+      renderProjectSelect();
+      syncSourceUI();
+      setView('traces');
+      showToast(`已切换真实本机数据源：${state.localProject.runs.length} 条脱敏轨迹（只读）`);
+    } catch (error) {
+      state.localLoading = false;
+      state.dataSource = 'demo';
+      state.localProject = null;
+      syncSourceUI();
+      showToast(`本机 API 不可用，已回退内置示例：${error && error.message ? error.message : '请求失败'}`);
+    }
+    return;
+  }
+  if (state.dataSource === 'demo') return;
+  state.dataSource = 'demo';
+  state.localProject = null;
+  state.projectId = 'code-copilot';
+  state.clusterFilter = null;
+  state.statusFilter = 'all';
+  state.searchQuery = '';
+  $('searchInput').value = '';
+  state.selectedRunId = 'run_pay_lock_01';
+  state.selectedSpanId = 'sp_07';
+  state.selectedEvalCaseId = 'case_01';
+  state.replayProgress = 1;
+  stopReplay();
+  renderProjectSelect();
+  syncSourceUI();
+  renderAll();
+  showToast('已切回内置合成示例数据源');
+}
+
+async function selectLocalOrDemoRun(runId) {
+  state.selectedRunId = runId;
+  if (state.dataSource === 'local') await ensureLocalRunDetail(runId);
+  const run = getSelectedRun();
+  state.selectedSpanId = getDefaultSpanForRun(run)?.id || null;
+  state.drawerOpen = true;
+  stopReplay();
+  state.replayProgress = 1;
+  renderTracesView();
+}
+
 function switchProject(projectId) {
+  if (state.dataSource === 'local') return;
   state.projectId = projectId;
   state.clusterFilter = null;
   state.statusFilter = 'all';
@@ -258,7 +376,7 @@ function renderTracesTable() {
         <td><span class="badge ${diagBadgeClass}">${escapeHtml(run.issueTag)}</span></td>
         <td class="col-num">${fmtMs(run.durationMs)}</td>
         <td class="col-num col-hide-narrow">${fmtTokens(run.tokens)}</td>
-        <td class="col-num col-hide-narrow">¥${run.costCny.toFixed(2)}</td>
+        <td class="col-num col-hide-narrow">${fmtCost(run)}</td>
         <td class="col-time col-hide-narrow">${escapeHtml(run.relativeTime)}</td>
       </tr>`;
     })
@@ -289,12 +407,22 @@ function renderTraceDrawer() {
   const durRatio = run.baselineCompare
     ? Math.round(((run.durationMs - run.baselineCompare.avgDurationMs) / run.baselineCompare.avgDurationMs) * 100)
     : 0;
-  const durDeltaHtml =
-    durRatio > 15
-      ? `<span class="s-delta is-bad">+${durRatio}% 基线</span>`
-      : durRatio < -10
-      ? `<span class="s-delta is-good">${durRatio}% 基线</span>`
-      : `<span class="s-delta">贴近基线</span>`;
+  const durDeltaHtml = run.isLocal
+    ? `<span class="s-delta">本机实测</span>`
+    : durRatio > 15
+    ? `<span class="s-delta is-bad">+${durRatio}% 基线</span>`
+    : durRatio < -10
+    ? `<span class="s-delta is-good">${durRatio}% 基线</span>`
+    : `<span class="s-delta">贴近基线</span>`;
+  const localBadges = run.isLocal
+    ? [
+        run.gitDirty ? '<span class="badge badge-warn" title="采集时工作区存在未提交改动，归因时需区分代码变更">git_dirty 未提交改动</span>' : '',
+        run.timeInconsistencyMs > 0 ? `<span class="badge badge-danger" title="子 Span 起始时间早于父 Span 超过 100ms，原始时间戳未被修改">时间倒挂告警 +${run.timeInconsistencyMs}ms</span>` : '',
+        `<span class="badge badge-teal" title="${escapeHtml(run.devicePolicyLabel || '')}">${escapeHtml(run.devicePolicyLabel || '按采集设备统计（非跨设备自然人归并）')}</span>`,
+        run.actorHash ? `<span class="badge mono" title="设备 HMAC actor_hash">${escapeHtml(String(run.actorHash).slice(0, 18))}…</span>` : '',
+        run.truncationCount > 0 ? `<span class="badge badge-warn">已截断 ${run.truncationCount} Span</span>` : ''
+      ].join('')
+    : '';
 
   const statusText = run.status === 'error' ? '异常中断' : run.status === 'warn' ? '存在瓶颈' : '正常完成';
   const statusDot = run.status === 'error' ? 'dot-error' : run.status === 'warn' ? 'dot-warn' : 'dot-ok';
@@ -315,7 +443,7 @@ function renderTraceDrawer() {
       </div>
       <div class="s-metric">
         <span class="s-label">估算费用</span>
-        <span class="s-val">¥${run.costCny.toFixed(2)}</span>
+        <span class="s-val">${fmtCost(run)}</span>
       </div>
       <div class="s-metric">
         <span class="s-label">接入协议</span>
@@ -323,6 +451,7 @@ function renderTraceDrawer() {
       </div>
     </div>
     <div class="summary-evals">
+      ${localBadges}
       ${(run.evalBadges || [])
         .map(
           (b) =>
@@ -374,6 +503,10 @@ function renderSpanList(run) {
           sp.outputBytes != null ? `<span>返回 ${(sp.outputBytes / 1024).toFixed(1)} KB</span>` : '';
         const errPart = sp.errorCode ? `<span class="badge badge-danger">× ${escapeHtml(sp.errorCode)}</span>` : '';
         const unparsedPart = sp.unparsedMeta ? `<span class="badge badge-teal">unparsed_meta</span>` : '';
+        const inversionPart =
+          sp.timeInconsistencyMs > 0
+            ? `<span class="badge badge-danger" title="子 Span 起始时间早于父 Span 超过 100ms">时间倒挂 +${sp.timeInconsistencyMs}ms</span>`
+            : '';
 
         return `<div class="span-node ${selected} ${evidence}" data-span-id="${sp.id}" data-indent="${indent}">
           <div class="span-node-top">
@@ -389,6 +522,7 @@ function renderSpanList(run) {
             ${sp.costCny ? `<span>¥${sp.costCny.toFixed(2)}</span>` : ''}
             ${errPart}
             ${unparsedPart}
+            ${inversionPart}
           </div>
         </div>`;
       })
@@ -479,6 +613,34 @@ function positionPlayhead() {
   head.style.left = `${x.toFixed(1)}px`;
 }
 
+function renderLocalDiagnosticsCard(run) {
+  if (!run || !run.isLocal) return '';
+  const diags = Array.isArray(run.diagnostics) ? run.diagnostics : [];
+  const blocking = diags.some((d) => d.severity === 'high');
+  const rows = diags.length
+    ? diags
+        .map((d) => {
+          const badges = (d.span_ids || [])
+            .slice(0, 3)
+            .map((id) => `<button class="btn-secondary btn-xs" data-jump-span="${escapeHtml(id)}" type="button">定位证据 ${escapeHtml(String(id).slice(0, 8))}</button>`)
+            .join('');
+          return `<div class="local-diag-row"><span class="badge ${d.severity === 'high' ? 'badge-danger' : 'badge-warn'}">${escapeHtml(d.rule_id)}</span><span class="badge badge-teal">${escapeHtml(d.evidence_kind || '观测事实')}</span><span class="local-diag-summary">${escapeHtml(d.summary || '')}</span>${badges}</div>`;
+        })
+        .join('')
+    : '<p class="local-diag-empty">未命中内置规则（REPEAT_FAILURE_LOOP / FINISH_REASON_LENGTH / REPEATED_FILE_OR_FANOUT）。</p>';
+  const gitWarn = run.gitDirty ? '<p class="local-git-warn">git_dirty：采集时工作区存在未提交改动，归因时需区分代码变更。</p>' : '';
+  return `<div class="info-card ${blocking ? 'info-card-danger' : 'info-card-warn'}">
+    <div class="info-card-head">
+      <span>本机诊断证据（${diags.length}）</span>
+      <span class="badge badge-teal">${escapeHtml(run.devicePolicyLabel || '按采集设备统计（非跨设备自然人归并）')}</span>
+    </div>
+    <div class="info-card-body">
+      ${rows}
+      ${gitWarn}
+    </div>
+  </div>`;
+}
+
 function renderSpanInspector(run, span) {
   if (!span) return;
   const proj = getProject();
@@ -490,11 +652,13 @@ function renderSpanInspector(run, span) {
       : span.status === 'warn'
       ? `<span class="badge badge-warn">性能 / 体积告警</span>`
       : `<span class="badge badge-ok">正常</span>`;
+  const inversionBadge = span.timeInconsistencyMs > 0 ? `<span class="badge badge-danger">时间倒挂 +${span.timeInconsistencyMs}ms</span>` : '';
 
   $('inspectorHeader').innerHTML = `
     <div class="insp-title-row">
       <h2 class="insp-title">${escapeHtml(span.name)}</h2>
       ${statusBadge}
+      ${inversionBadge}
     </div>
     <div class="insp-meta-row">
       <span class="mono">${escapeHtml(span.id)}</span>
@@ -514,6 +678,7 @@ function renderSpanInspector(run, span) {
 
   if (state.inspectorTab === 'summary') {
     const evidenceSpans = run.spans.filter((s) => s.isEvidence);
+    const localDiagnosticsHtml = renderLocalDiagnosticsCard(run);
     const clusterCard = cluster
       ? `<div class="info-card ${cluster.severity === 'danger' ? 'info-card-danger' : 'info-card-warn'}">
           <div class="info-card-head">
@@ -540,6 +705,7 @@ function renderSpanInspector(run, span) {
       : '';
 
     body.innerHTML = `
+      ${localDiagnosticsHtml}
       ${clusterCard}
       <div class="info-card">
         <div class="info-card-head">
@@ -705,6 +871,10 @@ function addCurrentRunToEval() {
   const proj = getProject();
   const run = getSelectedRun();
   if (!run) return;
+  if (state.dataSource === 'local') {
+    showToast('真实本机数据源为只读展示，暂不支持加入回归集');
+    return;
+  }
   const existing = proj.evals.cases.find((c) => c.sourceRunId === run.id);
   if (existing) {
     state.selectedEvalCaseId = existing.id;
@@ -743,6 +913,10 @@ function addCurrentRunToEval() {
 
 /* ---------- Live Tail Injection ---------- */
 function injectLiveTrace() {
+  if (state.dataSource === 'local') {
+    showToast('真实本机数据源下不支持模拟注入');
+    return;
+  }
   const proj = getProject();
   state.liveCounter += 1;
   const id = `run_live_${state.liveCounter}`;
@@ -825,9 +999,11 @@ function injectLiveTrace() {
 
 /* ---------- VIEW 2: EVALS DIFF MATRIX ---------- */
 export function computeEvalDeltas(ev = {}) {
-  const passDelta = ev.passRateAfter - ev.passRateBefore;
-  const durDeltaPct = Math.round(((ev.avgDurationAfterMs - ev.avgDurationBeforeMs) / ev.avgDurationBeforeMs) * 100);
-  const costDeltaPct = Math.round(((ev.avgCostAfterCny - ev.avgCostBeforeCny) / ev.avgCostBeforeCny) * 100);
+  const passDelta = (ev.passRateAfter || 0) - (ev.passRateBefore || 0);
+  const durBefore = Number(ev.avgDurationBeforeMs) || 0;
+  const costBefore = Number(ev.avgCostBeforeCny) || 0;
+  const durDeltaPct = durBefore > 0 ? Math.round((((ev.avgDurationAfterMs || 0) - durBefore) / durBefore) * 100) : 0;
+  const costDeltaPct = costBefore > 0 ? Math.round((((ev.avgCostAfterCny || 0) - costBefore) / costBefore) * 100) : 0;
   return { passDelta, durDeltaPct, costDeltaPct };
 }
 
@@ -1131,7 +1307,7 @@ function renderIngestView() {
 }
 
 /* ---------- Global Event Wiring ---------- */
-function stepSelectedTrace(delta) {
+async function stepSelectedTrace(delta) {
   const runs = getFilteredRuns();
   if (!runs.length) return;
   const idx = runs.findIndex((r) => r.id === state.selectedRunId);
@@ -1139,6 +1315,7 @@ function stepSelectedTrace(delta) {
   const target = runs[nextIdx];
   if (!target) return;
   state.selectedRunId = target.id;
+  if (state.dataSource === 'local') await ensureLocalRunDetail(target.id);
   const defSpan = getDefaultSpanForRun(target);
   state.selectedSpanId = defSpan ? defSpan.id : null;
   state.drawerOpen = true;
@@ -1154,6 +1331,14 @@ function bindEvents() {
   });
 
   $('brandResetBtn').addEventListener('click', () => setView('traces'));
+
+  // Data source toggle: built-in demo <-> local read-only API
+  const sourceBtn = $('sourceToggleBtn');
+  if (sourceBtn) {
+    sourceBtn.addEventListener('click', () => {
+      switchDataSource(state.dataSource === 'demo' ? 'local' : 'demo');
+    });
+  }
 
   // Theme toggle
   $('themeToggleBtn').addEventListener('click', () => {
@@ -1199,13 +1384,7 @@ function bindEvents() {
   $('tracesTableBody').addEventListener('click', (e) => {
     const row = e.target.closest('.trace-row');
     if (!row) return;
-    state.selectedRunId = row.dataset.runId;
-    const run = getSelectedRun();
-    state.selectedSpanId = getDefaultSpanForRun(run)?.id || null;
-    state.drawerOpen = true;
-    stopReplay();
-    state.replayProgress = 1;
-    renderTracesView();
+    selectLocalOrDemoRun(row.dataset.runId);
   });
 
   // Drawer top controls
@@ -1370,6 +1549,7 @@ function bindEvents() {
 
 function renderAll() {
   renderProjectSelect();
+  syncSourceUI();
   setView(state.view);
 }
 

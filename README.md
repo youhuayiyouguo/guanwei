@@ -63,6 +63,17 @@ OTEL_LOG_USER_PROMPTS=0 OTEL_LOG_TOOL_CONTENT=0 OTEL_LOG_TOOL_DETAILS=0 \
 claude -p '<your prompt>'
 ```
 
+纯本地 CLI/CI 回归卡点与本机工作台直连：
+
+```bash
+# 纯本地多响应 Stub（不依赖服务端、不等 45s 静默窗口、不调用真实模型）
+node bin/guanwei.mjs ci check --stub fixtures/stub.json --pipeline-hash <pipeline_hash>   # 退出码 0/1/2
+# 本地授权加密 Cassette（AES-256-GCM 随机 96-bit IV + 人工授权 + TTL，指纹不命中硬失败 exit 2）
+node bin/guanwei.mjs ci check --cassette fixtures/case.cassette.json --key-file ~/.guanwei/cassette.key
+# 本机只读 API + 工作台静态托管（127.0.0.1，严格 CSP；工作台顶栏可切换「真实本机 / 内置示例」）
+node bin/guanwei.mjs api serve --port 4320 --store memory
+```
+
 安全要点：默认 `metadata-only`（零正文）；Relay 仅接收 `application/x-protobuf`（`/v1/logs` 与 `/v1/metrics` 校验后全部剥离不落盘）；`user_prompt`/`response`/`user.email`/`user.account_id`/`user.id` 及未知键原值 0 落盘，只保留 `unparsed_meta` 六字段元信息；`.guanwei.yaml` 拒绝仓外路径穿越与 symlink 逃逸；架构与阶段 0 实测见 `docs/architecture-v1.5.md`、`docs/stage0-host-otel-matrix.md`。
 
 ## 测试与构建
@@ -91,17 +102,22 @@ guanwei/
 ├── web/src/                   # 观微新版工作台前端（零依赖原生 ESM + 浅/暗双主题 + 严格 CSP 兼容）
 │   ├── app.mjs                # 三视图交互控制器（纯函数可单测导出 + CSSOM 动态几何）
 │   ├── data.mjs               # 100% 脱敏合成样例（2 个合成项目 + 兼容层导出）
+│   ├── local-source.mjs       # 「真实本机」只读数据源适配（meta=available 门控，离线零请求降级）
 │   ├── data-legacy.mjs        # static-demo 数据源契约兼容数据集（M1 底座）
 │   ├── index.html             # 三视图壳层与 favicon.svg 声明
 │   ├── styles.css             # 双主题设计令牌、响应式断点与 CSP 兼容样式钩子
 │   ├── favicon.svg            # 站点图标（SVG）
 │   ├── core/                  # 纯函数核心引擎：schema / redaction / diagnostics / trace-tree / metrics
 │   └── sources/               # DataSource 契约与 static-demo 适配器（预留 local-http）
-├── bin/guanwei.mjs            # M1 本地 CLI：collector preview / collector serve / store migrate
+├── bin/guanwei.mjs            # M1 本地 CLI：collector preview/serve、store migrate、ci check、api serve
 ├── src/                       # M1 后端（零第三方依赖 ESM）
 │   ├── relay/                 # OTLP Protobuf 编解码、入口白名单裁切、Claude Code 适配器、本机 Relay 服务
 │   ├── config/                # .guanwei.yaml 解析与路径安全、确定性指纹、设备 actor_hash、Dry-Run
-│   └── storage/               # TraceStore 契约、MemoryTraceStore、PgTraceStore、迁移执行器与 SQL
+│   ├── storage/               # TraceStore 契约、MemoryTraceStore、PgTraceStore、迁移执行器与 SQL
+│   ├── diagnostics/           # 3 条内置 Agent 故障规则、时间倒挂检测与稳定签名
+│   ├── pricing/               # 单 Trace 五类 Token 分档计价（缺价未定价、reasoning 去重）
+│   ├── ci/                    # 多响应 Synthetic Stub 运行器、请求指纹、AES-256-GCM 授权 Cassette
+│   └── api/                   # 本机只读 API + 工作台静态托管（仅 127.0.0.1、严格 CSP）
 ├── compose.local.yml          # PostgreSQL 16 本地容器（仅 127.0.0.1 映射 + healthcheck）
 ├── scripts/
 │   ├── preview-server.mjs     # 仅绑定 127.0.0.1 的加固静态预览服务（严格 CSP / 405 / 路径穿越阻断）

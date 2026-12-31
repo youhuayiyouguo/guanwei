@@ -44,7 +44,7 @@
 | AC-006.2 | L2 | `tests/m1-pricing.test.mjs`（R2 新增：time_inconsistency_ms >100ms） | L2:unit_tests |
 | AC-007.1 | L2 + L3 | `tests/m1-ci.test.mjs`（R2 新增：多响应 Stub、退出码 0/1/2、纯本地不等待） | L3:sandbox_or_contract_smoke |
 | AC-007.2 | L2 | `tests/m1-cassette.test.mjs`（R2 新增：AES-256-GCM 随机 IV、指纹不命中硬失败、ci_runner 标识） | L2:unit_tests |
-| AC-007.3 | L2 + L3 | `tests/m1-workbench-direct.test.mjs` + `tests/browser/e2e-m1.mjs`（R2 新增：真数据直连、空态、分页） | L3:e2e_critical_user_flow |
+| AC-007.3 | L2 + L3 | `tests/m1-api.test.mjs` + `tests/m1-workbench-direct.test.mjs` + `tests/browser/e2e-m1.mjs`（真数据直连、空态、分页、静态离线降级） | L3:e2e_critical_user_flow |
 
 ## Scope Guard — Allowed Files
 
@@ -54,5 +54,10 @@
 
 ## Implementation Notes
 
-- **R1 已落地（本检查点）**：`src/relay/{otlp-proto,allowlist,claude-adapter,server}.mjs`、`src/config/{guanwei-config,fingerprint,actor,dry-run}.mjs`、`src/storage/{trace-store,memory-store,pg-store,migrations,pg-client}.mjs` + `src/storage/migrations/0001_init.{up,down}.sql`、`bin/guanwei.mjs`、`compose.local.yml`、`.guanwei.example.yaml`、7 个新增单测文件（`relay-otlp-proto`、`relay-allowlist`、`relay-adapter`、`relay-server`、`guanwei-config`、`trace-store`、`pg-store`、`stage0-matrix` 共 8 个）。
-- **R2 待办（新会话接力）**：诊断规则（`src/diagnostics/`）、五类计价与时间一致性（`src/pricing/`）、多响应 Stub 与 AES-256-GCM Cassette（`src/ci/`）、本地只读 API 与工作台直连（`src/api/`、`web/src/`）、R2 单测/E2E、`.sop/config.json` L1–L3 命令补充 M1 检查、`solo-sop verify --strict` 与 diff-audit、提测 PR。
+- **R1 已落地**：`src/relay/{otlp-proto,allowlist,claude-adapter,server}.mjs`、`src/config/{guanwei-config,fingerprint,actor,dry-run}.mjs`、`src/storage/{trace-store,memory-store,pg-store,migrations,pg-client}.mjs` + `src/storage/migrations/0001_init.{up,down}.sql`、`bin/guanwei.mjs`、`compose.local.yml`、`.guanwei.example.yaml`、8 个新增单测文件（`relay-otlp-proto`、`relay-allowlist`、`relay-adapter`、`relay-server`、`guanwei-config`、`trace-store`、`pg-store`、`stage0-matrix`）。
+- **R2 已落地**：
+  - `src/diagnostics/diagnostics.mjs`：3 条内置规则（规则① `REPEAT_FAILURE_LOOP` 覆盖工具参数异常 + 重复失败循环；规则② `FINISH_REASON_LENGTH`；规则③ `REPEATED_FILE_OR_FANOUT` 覆盖短时间反复读同一匿名文件标识 + 子调用扇出异常），稳定签名 `detectRepeatFailureLoop / detectFinishReasonLength / detectRepeatedFileOrFanout / runM1Diagnostics`，输出 Span 证据与 `evidence_kind: 观测事实`/`confidence: fact`；`computeTimeInconsistency / annotateTimeInconsistency` 计算 `time_inconsistency_ms`（>100ms 告警，不改原始时间戳）。
+  - `src/pricing/pricing.mjs`：`computeTraceCost` 五类 Token 分档计价、`reasoning_included_in_output` 去重规则、缺价/缺用量 `null` 或 `partial`、币种换算与 `pricing_version`。
+  - `src/ci/{request-fingerprint,cassette,stub-runner}.mjs` + `bin/guanwei.mjs ci check`：多响应 Synthetic Stub（按请求指纹匹配、子匹配字段、断言类型 equals/contains/not_contains/tool_call_count/status）、诚实能力声明；AES-256-GCM 随机 96-bit IV + 128-bit 标签 + 显式人工授权与 TTL；退出码 0/1/2；`ci_runner:<pipeline_hash>`；`src/api/local-api.mjs` + `bin/guanwei.mjs api serve`：127.0.0.1 只读 API + 静态托管（注入 `guanwei-local-api=available`；严格 CSP 复用 `scripts/preview-server.mjs`；405/404/403/400 结构化错误；`/api/traces` 游标分页与指标富化、`/api/traces/:id` 时间倒挂/诊断/五类成本/unparsed_meta/指纹/设备口径、`/api/traces/:id/spans`、`/api/regressions`、`/api/health`、`/api/project`）。
+  - `web/src/local-source.mjs` + `app.mjs/index.html/styles.css`：数据源切换（内置示例 ↔ 真实本机）、meta=available 门控（静态预览/gh-pages 零 `/api` 请求优雅降级）、时间倒挂徽标、git_dirty 警示、本机诊断证据卡（证据跳转）、按设备统计标注、未定价展示；修复 `.info-card-body p.info-card-note` 选择器优先级；`preview-server.mjs` 未改动。
+  - 新增测试：`tests/m1-diagnostics.test.mjs`、`tests/m1-pricing.test.mjs`、`tests/m1-ci.test.mjs`、`tests/m1-cassette.test.mjs`、`tests/m1-api.test.mjs`、`tests/m1-workbench-direct.test.mjs`、`tests/browser/e2e-m1.mjs`（Relay→Store→诊断/计价→API→Chrome 全链路 + 离线降级）；`.sop/config.json` L1 覆盖 `src/ bin tests`，L3 同时运行 `e2e.mjs` 与 `e2e-m1.mjs`。
