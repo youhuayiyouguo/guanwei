@@ -1,0 +1,26 @@
+# 观微（Guanwei）M1 / M2 本地单机部署（DEPLOY_MODE=local）
+# - 仅将 PostgreSQL 16 映射到 127.0.0.1 回环地址（绝不暴露 0.0.0.0）；
+# - 数据持久化在命名卷 guanwei_pgdata；迁移脚本由 `guanwei store migrate --up` 执行（不在 initdb 自动跑）；
+# - 本地开发默认口令为公开占位值，可通过环境变量 GUANWEI_PG_PASSWORD 覆盖。
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${GUANWEI_PG_USER:-guanwei}
+      POSTGRES_PASSWORD: ${GUANWEI_PG_PASSWORD:-guanwei_local_dev}
+      POSTGRES_DB: ${GUANWEI_PG_DB:-guanwei}
+    ports:
+      - "127.0.0.1:${GUANWEI_PG_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${GUANWEI_PG_USER:-guanwei} -d ${GUANWEI_PG_DB:-guanwei}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    volumes:
+      - guanwei_pgdata:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  guanwei_pgdata:

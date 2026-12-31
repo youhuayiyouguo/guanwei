@@ -81,3 +81,22 @@
 - VS Code Agent Monitoring: https://github.com/microsoft/vscode/blob/main/extensions/copilot/docs/monitoring/agent_monitoring.md
 - GitHub Copilot OTel Reference: https://docs.github.com/en/copilot/reference/enterprise-administrators/opentelemetry-reference
 - Nebius SWE-rebench OpenHands Trajectories: https://huggingface.co/datasets/nebius/SWE-rebench-openhands-trajectories
+
+---
+
+## 六、补充实测：Claude Code 只读工具调用 Span 补测（2026-12-31，M1-R1 / YOU-5）
+
+- **实测环境**：Node `v22.20.0`；`claude 2.1.352`；临时空目录 `mktemp -d /tmp/gw-stage0-probe-XXXXXX`；`127.0.0.1` 随机端口回环 listener；`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`；禁用 session persistence（`--no-session-persistence`）；`--allowedTools 'Bash(pwd)'` 只读工具调用；`OTEL_LOG_USER_PROMPTS=0`、`OTEL_LOG_TOOL_CONTENT=0`、`OTEL_LOG_TOOL_DETAILS=0`。
+- **脱敏口径**：探针与解码脚本仅打印/记录 Path、`Content-Type`、负载字节数、Span 名、父子链、时长、状态码、属性**键名与类型**、事件名与属性计数；**零属性值、零正文、零身份值落盘**；实测后临时目录已删除，无任何样本进入仓库。
+- **结果概述**：
+  - CLI 退出码 `0`，3 个端点各 1 次请求，均为 `application/x-protobuf`：`/v1/traces`（7,737 字节）、`/v1/logs`（29,659 字节）、`/v1/metrics`（5,000 字节，4 个 metric）。
+  - `/v1/traces` 共 **7 个 Span**（scope `com.anthropic.claude_code.tracing@1.0.0`，kind 均为 INTERNAL=1，status 均为 UNSET=0）：
+    - 根：`claude_code.interaction`（2826 ms，无 parent）；
+    - `claude_code.tool`（54 ms，parent=interaction）→ 子 Span `claude_code.tool.blocked_on_user`（2 ms）与 `claude_code.tool.execution`（51 ms）；
+    - 3 × `claude_code.llm_request`（999 ms / 2126 ms / 559 ms，parent=interaction）。
+  - **工具 Span 父子链实测成立**（`interaction → tool → tool.execution / tool.blocked_on_user`），修正阶段 0 首测「未测工具 Span」缺口。
+  - 工具 Span 属性键（仅键名/类型）：`tool_name:string`、`tool_name_safe:string`、`gen_ai.tool.name:string`、`tool_use_id:string`、`gen_ai.tool.call.id:string`、`gen_ai.tool.type:string`、`bash_command_class:string`、`bash_argv0:string`、`gen_ai.conversation.id:string`、`gen_ai.operation.name:string`、`success:bool` 等。
+  - `llm_request` 原生实测到 `gen_ai.usage.input_tokens`、`gen_ai.usage.output_tokens`、`gen_ai.usage.cache_read.input_tokens`、`gen_ai.usage.cache_write.input_tokens`、**`gen_ai.usage.reasoning.output_tokens:int`**（reasoning Token 已实测可得，Relay 直接原生映射）、`gen_ai.response.finish_reasons:array`、`gen_ai.request.model`、`stop_reason`、`cost_usd:double`，事件 `gen_ai.request.attempt`（1 个属性，未展开值）。
+  - **新增敏感发现**：根 Span `claude_code.interaction` 的 attributes 中出现 `user_prompt:string` 与 `user.id:string`（此前仅见 `/v1/logs`）；`/v1/logs`（scope `com.anthropic.claude_code.events@2.1.352`，45 条记录、76 个不同属性键）含 `user_prompt`、`response`、`prompt`、`prompt_text`、`user.id` 等键。据此 M1 Relay 入口白名单覆盖 **span.attributes / resource.attributes / logs** 三处，并将 `user_prompt`、`response`、`user.email`、`user.account_id`、`user.id`、`prompt*` 等列为剥离键，原值 0 落盘。
+  - Resource 属性键：`service.name`、`service.version`、`os.type`、`os.version`、`host.arch`（仅白名单保留）。
+- **对 M1 契约的影响**：保持「Claude Code 部分达标 + Relay 补全」定档；Token 五类字段均可由原生 `gen_ai.usage.*` 获得（`field_sources: native_otel`），kind 由 Span 名映射为 `relay_enriched`，日志与指标在 Relay 入口安全剥离不落盘。

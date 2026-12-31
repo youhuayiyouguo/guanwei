@@ -7,15 +7,17 @@
   ],
   "verification": {
     "L1": [
-      "node --check scripts/preview-server.mjs && node --check scripts/build.mjs",
-      "find web/src tests -name '*.mjs' -print0 | xargs -0 -n1 node --check",
-      "node scripts/build.mjs --check"
+      "node --check scripts/preview-server.mjs && node --check scripts/build.mjs && node --check bin/guanwei.mjs",
+      "find web/src src bin tests -name '*.mjs' -print0 | xargs -0 -n1 node --check",
+      "node scripts/build.mjs --check",
+      "node bin/guanwei.mjs --help > /dev/null"
     ],
     "L2": [
       "node --test tests/*.test.mjs"
     ],
     "L3": [
-      "node tests/browser/e2e.mjs"
+      "node tests/browser/e2e.mjs",
+      "node tests/browser/e2e-m1.mjs"
     ]
   },
   "diffAudit": {

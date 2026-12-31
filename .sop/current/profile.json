@@ -1,13 +1,37 @@
 {
   "schemaVersion": "1.1.0",
-  "generatedAt": "2026-12-31T06:38:27.056Z",
+  "generatedAt": "2026-12-31T07:06:23.646Z",
   "sourceFile": ".sop/current/01-req.md",
-  "specSha256": "e072166d30460c651377d538146811eb6d53f8b9c548a3f3f0c8092bf6418872",
+  "specSha256": "4d70ecbaa0fe23c8751c81645192d6c21100652db5ffe28e61efa67724f3ca77",
   "changeType": "new_feature",
   "riskLevel": "critical",
-  "riskScore": 7,
-  "requiresHumanApprovalAtS2": false,
+  "riskScore": 13,
+  "requiresHumanApprovalAtS2": true,
   "domains": [
+    {
+      "id": "auth_or_payment",
+      "label": "Auth / Permissions / Payment / Funds",
+      "zhLabel": "鉴权/权限/支付/资金",
+      "riskWeight": 3,
+      "source": "rule",
+      "evidence": [
+        {
+          "line": 4,
+          "keyword": "Token",
+          "excerpt": "- **迭代主题**：M1（V0.1 本地调试与 Stub/Cassette 闭环）完整交付：阶段 0 工具 Span 补测、Docker Compose + PostgreSQL + TraceStore 底座、本机 OTLP/HTTP "
+        },
+        {
+          "line": 35,
+          "keyword": "权限",
+          "excerpt": "- **AC-004.3**: 设备级 `actor_hash = actor_ + HMAC-SHA-256(secret, 'guanwei-actor-v1:<project_id>')[0..32]`，密钥来自环境变量或 0600 "
+        },
+        {
+          "line": 42,
+          "keyword": "Token",
+          "excerpt": "### REQ-006: 五类 Token 分档计价与时间一致性（R2）"
+        }
+      ]
+    },
     {
       "id": "db_schema",
       "label": "Database Schema & Data Migration",
@@ -17,18 +41,18 @@
       "evidence": [
         {
           "line": 15,
-          "keyword": "schema",
-          "excerpt": "- **AC-001.1**: 完整保留 `main` 上 `web/src/core/`（schema / redaction / diagnostics / trace-tree / metrics）、`web/src/sources/"
+          "keyword": "SQL",
+          "excerpt": "- **AC-001.2**: 记录本机环境先验（Node 22.x、Claude Code 2.1.352、Docker/Compose 不可用）；无 Docker 的回退策略：`compose.local.yml`、SQL 迁移、`Pg"
         },
         {
-          "line": 16,
-          "keyword": "index",
-          "excerpt": "- **AC-001.2**: 移植 `b4ec7fa` 新版四文件前端（`web/src/app.mjs`、`data.mjs`、`index.html`、`styles.css`），保留追踪 / 评测 / 脱敏三视图、点击轨迹行进详情、"
+          "line": 19,
+          "keyword": "postgres",
+          "excerpt": "- **AC-002.1**: `compose.local.yml` 使用 `postgres:16`（16+），仅将端口映射至 `127.0.0.1`（绝不出现 `0.0.0.0` 或无绑定端口映射），配置 `pg_isready` h"
         },
         {
-          "line": 24,
-          "keyword": "index",
-          "excerpt": "- **AC-002.2**: 修复 `/favicon.ico` 404：`index.html` 显式声明 `<link rel=\"icon\" href=\"./favicon.svg\" type=\"image/svg+xml\" />`，"
+          "line": 21,
+          "keyword": "SQL",
+          "excerpt": "- **AC-002.3**: `PgTraceStore` 100% 参数化 SQL（所有事件字段经 `$n` 绑定，事件值绝不拼接进 SQL 文本）；幂等写入使用 `ON CONFLICT (project_id, trace_id, "
         }
       ]
     },
@@ -40,19 +64,14 @@
       "source": "rule",
       "evidence": [
         {
-          "line": 1,
-          "keyword": "前端",
-          "excerpt": "# 观微（Guanwei）Phase 1 — 新版前端融合 main 基线（T2）"
+          "line": 34,
+          "keyword": "渲染",
+          "excerpt": "- **AC-004.2**: 确定性哈希规范化：按仓库相对 POSIX 路径 UTF-8 字典序排序；UTF-8 去 BOM、CRLF/CR 归一 LF、去除每行尾随空白；`.json` 按逻辑键字典序稳定序列化；`prompt_temp"
         },
         {
-          "line": 4,
-          "keyword": "ui",
-          "excerpt": "- **迭代主题**：将老板新版前端 `workbench-ui-v2`（`b4ec7fa`）无损移植到 `main`（`7c205bc`）T2 工程基线之上，保留全部工程资产，修复 favicon 404，保证严格 CSP 兼容，并更新单"
-        },
-        {
-          "line": 5,
-          "keyword": "ui",
-          "excerpt": "- **Linear 工单**：YOU-4（https://linear.app/youhuayiyouguo/issue/YOU-4/观微新版前端workbench-ui-v2融合-main-基线与加固测试补齐）"
+          "line": 44,
+          "keyword": "UI",
+          "excerpt": "- **AC-006.1**: `computeTraceCost` 按 `input`/`output`/`cache_read`/`cache_write`/`reasoning` 五类 Token 独立单价计算，带 `pricing_"
         }
       ]
     },
@@ -64,14 +83,33 @@
       "source": "rule",
       "evidence": [
         {
-          "line": 7,
-          "keyword": "第三方",
-          "excerpt": "- **交付形态**：零第三方依赖原生 ESM 前端 + 加固版本地预览服务 + 静态构建 `dist/` + `node:test` 单测 + 零依赖 CDP E2E"
+          "line": 8,
+          "keyword": "S3",
+          "excerpt": "- **分轮接力**：R1（阶段 0 补测 + S0–S3 设计 + 采集与存储底座）→ R2（诊断规则 + 五类计价 + CLI/CI 回归卡点 + 工作台直连 + 测试与提测）"
+        }
+      ]
+    },
+    {
+      "id": "concurrency_or_perf",
+      "label": "Concurrency / Queue / Scheduler / Performance",
+      "zhLabel": "并发/队列/定时任务/性能",
+      "riskWeight": 2,
+      "source": "rule",
+      "evidence": [
+        {
+          "line": 19,
+          "keyword": "幂等",
+          "excerpt": "- **AC-002.1**: `compose.local.yml` 使用 `postgres:16`（16+），仅将端口映射至 `127.0.0.1`（绝不出现 `0.0.0.0` 或无绑定端口映射），配置 `pg_isready` h"
         },
         {
-          "line": 16,
-          "keyword": "第三方",
-          "excerpt": "- **AC-001.2**: 移植 `b4ec7fa` 新版四文件前端（`web/src/app.mjs`、`data.mjs`、`index.html`、`styles.css`），保留追踪 / 评测 / 脱敏三视图、点击轨迹行进详情、"
+          "line": 20,
+          "keyword": "幂等",
+          "excerpt": "- **AC-002.2**: `TraceStore` 契约校验与 `MemoryTraceStore` 完整实现：`upsertSpans` 幂等去重（同 project/trace/span 重复写入不新增且计数为 duplicate"
+        },
+        {
+          "line": 21,
+          "keyword": "幂等",
+          "excerpt": "- **AC-002.3**: `PgTraceStore` 100% 参数化 SQL（所有事件字段经 `$n` 绑定，事件值绝不拼接进 SQL 文本）；幂等写入使用 `ON CONFLICT (project_id, trace_id, "
         }
       ]
     },
@@ -83,58 +121,77 @@
       "source": "rule",
       "evidence": [
         {
-          "line": 16,
-          "keyword": "脱敏",
-          "excerpt": "- **AC-001.2**: 移植 `b4ec7fa` 新版四文件前端（`web/src/app.mjs`、`data.mjs`、`index.html`、`styles.css`），保留追踪 / 评测 / 脱敏三视图、点击轨迹行进详情、"
+          "line": 35,
+          "keyword": "secret",
+          "excerpt": "- **AC-004.3**: 设备级 `actor_hash = actor_ + HMAC-SHA-256(secret, 'guanwei-actor-v1:<project_id>')[0..32]`，密钥来自环境变量或 0600 "
         },
         {
-          "line": 31,
-          "keyword": "合规",
-          "excerpt": "- **AC-003.1**: 新增 `tests/workbench-ui.test.mjs` 覆盖 `app.mjs` 导出的纯函数（`filterRuns`、`pickDefaultSpan`、`fmtMs`、`fmtTokens`、"
+          "line": 50,
+          "keyword": "加密",
+          "excerpt": "- **AC-007.2**: 本地授权 Cassette 使用 AES-256-GCM 随机 IV 加密存储与校验（无弱算法可选）；指纹不命中一律硬失败（退出码 2）绝不回退真实模型；CI `actor_hash` 固定 `ci_runn"
+        }
+      ]
+    },
+    {
+      "id": "cli_or_sdk",
+      "label": "CLI Tool / Library / Public Contract",
+      "zhLabel": "CLI工具/SDK/公开契约",
+      "riskWeight": 1,
+      "source": "rule",
+      "evidence": [
+        {
+          "line": 1,
+          "keyword": "CLI",
+          "excerpt": "# 观微（Guanwei）M1 — 本机 OTLP Relay + PostgreSQL 存储 + 诊断计价 + 工作台真数据直连 + 纯本地 CLI/CI 回归卡点（T2）"
         },
         {
-          "line": 32,
-          "keyword": "脱敏",
-          "excerpt": "- **AC-003.2**: 重写 `tests/browser/e2e.mjs`（Node 22+ 无头 Chrome）：覆盖三视图切换、轨迹筛选与行点击详情、抽屉键盘导航、执行树 / 瀑布流回放、三检视器、评测矩阵运行与跳转、脱敏沙盒"
+          "line": 4,
+          "keyword": "CLI",
+          "excerpt": "- **迭代主题**：M1（V0.1 本地调试与 Stub/Cassette 闭环）完整交付：阶段 0 工具 Span 补测、Docker Compose + PostgreSQL + TraceStore 底座、本机 OTLP/HTTP "
+        },
+        {
+          "line": 8,
+          "keyword": "CLI",
+          "excerpt": "- **分轮接力**：R1（阶段 0 补测 + S0–S3 设计 + 采集与存储底座）→ R2（诊断规则 + 五类计价 + CLI/CI 回归卡点 + 工作台直连 + 测试与提测）"
         }
       ]
     }
   ],
   "ignoredNegations": [
     {
-      "line": 37,
+      "line": 33,
       "reason": "negation_clause",
-      "excerpt": "不改动 `main` 与 `feat/workbench-ui-v2` 历史"
+      "excerpt": "不包含本机绝对路径、文件名、源码或提示词内容"
     },
     {
-      "line": 39,
+      "line": 53,
       "reason": "out_of_scope_heading",
       "excerpt": "## Out of Scope（本轮非目标）"
     },
     {
-      "line": 41,
+      "line": 55,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本轮不做 M1 的本地 Relay、SQLite 存储、真实 OTLP/HTTP 采集、真实 Claude Code / Codex 宿主适配（留待 Phase 2）。"
+      "excerpt": "- 本轮不做 M2/M3：OIDC/RBAC/RLS、OTLP/HTTP JSON 与 gRPC（`:4317`）、45s 静默窗口与 `pending` 尾采样、受控导出、受限 Worker/Egr"
     },
     {
-      "line": 42,
+      "line": 56,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本轮不合并 PR、不推送 `gh-pages`、不改动 `main` 与 `feat/workbench-ui-v2` 原分支历史。"
+      "excerpt": "- 本轮不引入第三方前端框架或打包器；前端保持零第三方依赖原生 ESM；后端运行时核心零第三方依赖，`pg` 仅作为启用 PostgreSQL 存储时的 optionalDependency。"
     },
     {
-      "line": 43,
+      "line": 57,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本轮不引入任何第三方前端框架、打包器或运行时依赖，保持零第三方依赖原生 ESM。"
+      "excerpt": "- 本轮不把任何提示词、响应、源码、工具入参/出参正文、用户身份值写入日志、文件、数据库或报告；不落盘抓包属性值。"
     },
     {
-      "line": 44,
+      "line": 58,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本轮不擅自改版老板新版视觉风格：仅做严格 CSP 兼容所需的标记层调整（内联样式改为类名与 CSSOM 动态几何）以及 favicon 声明，不改布局、配色与信息架构。"
+      "excerpt": "- 本机当前无 Docker，故本轮不执行真实 PostgreSQL 容器集成测试（由 `GUANWEI_TEST_PG_URL` 门控，待环境具备后补跑）；不因此降低 SQL 迁移与 `PgTrac"
     },
     {
-      "line": 45,
+      "line": 59,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本轮不接入任何真实企业日志、源码、内网域名或凭据；所有数据均为 100% 合成脱敏样例。"
+      "excerpt": "- R1 不合并 PR、不推送 `gh-pages`、不改动 `main` 与已发布分支历史；不转派 `worker-start`。"
     }
   ],
   "requiredStages": [
@@ -199,30 +256,43 @@
     "L1:static_lint_build",
     "L2:unit_tests",
     "S5:anti_cheat_diff_audit",
+    "L2:auth_negative_tests",
+    "L2:idempotency_and_replay_tests",
+    "L4:fresh_context_uat",
     "L2:migration_up_and_rollback_tests",
     "L2:existing_data_compatibility_tests",
     "L3:e2e_critical_user_flow",
     "L3:zero_console_and_page_errors",
     "L2:timeout_retry_degradation_tests",
     "L3:sandbox_or_contract_smoke",
+    "L2:concurrency_and_race_condition_tests",
+    "L3:latency_or_throughput_baseline",
     "L1:secret_and_pii_leak_scan",
     "L2:sanitization_and_redaction_tests",
-    "L4:fresh_context_uat",
+    "L2:cli_subprocess_blackbox_tests",
+    "L2:exit_code_and_json_contract_tests",
     "S6:release_smoke_and_rollback_plan"
   ],
   "archRequirements": [
+    "security_and_permission_model",
+    "idempotency_and_audit_trail",
     "schema_definition",
     "migration_and_rollback_plan",
     "api_contract_and_error_handling",
     "timeout_and_fallback_strategy",
+    "concurrency_and_locking_strategy",
     "pii_redaction_and_encryption"
   ],
   "extractedCandidateRequirements": [
     "**项目**：观微（Guanwei）— 开源企业自托管 Agent 调试、监测与评测工作台（个人开源项目 `youhuayiyouguo/guanwei`）",
-    "**迭代主题**：将老板新版前端 `workbench-ui-v2`（`b4ec7fa`）无损移植到 `main`（`7c205bc`）T2 工程基线之上，保留全部工程资产，修复 favicon 404，保证严格 CSP 兼容，并更新单测与 CDP E2E 后按 SoloSOP T2 门禁提交 PR。",
-    "**Linear 工单**：YOU-4（https://linear.app/youhuayiyouguo/issue/YOU-4/观微新版前端workbench-ui-v2融合-main-基线与加固测试补齐）",
-    "**基线与来源**：基准 `origin/main`（`7c205bc`），移植来源 `origin/feat/workbench-ui-v2`（`b4ec7fa`）",
-    "**交付形态**：零第三方依赖原生 ESM 前端 + 加固版本地预览服务 + 静态构建 `dist/` + `node:test` 单测 + 零依赖 CDP E2E",
-    "**AC-004.2**: 在独立 worktree 的特性分支 `feat/merge-workbench-ui-v2` 完成开发，；推送分支并创建指向 `main` 的 PR，描述附 Linear YOU-4 工单号与逐条 AC 验收对照；不合并 PR、不推送 `gh-pages`。"
+    "**Linear 工单**：YOU-5（https://linear.app/youhuayiyouguo/issue/YOU-5/观微-m1本机-otlp-relay-postgresql-存储-诊断计价-工作台真数据直连-纯本地-clici-回归卡点t2）",
+    "**基线**：`origin/main` @ `e2d38ec`（Phase 1 已发布基线，构建 0.3.0）；架构契约 `docs/architecture-v1.5.md` 与 `docs/stage0-host-otel-matrix.md`",
+    "**分支**：`feat/m1-local-relay-and-ci`（独立 worktree `.worktrees/m1-local-relay-and-ci`，单分支单 PR）",
+    "**分轮接力**：R1（阶段 0 补测 + S0–S3 设计 + 采集与存储底座）→ R2（诊断规则 + 五类计价 + CLI/CI 回归卡点 + 工作台直连 + 测试与提测）",
+    "**AC-005.2**: 诊断确定性与边界：空输入、等值边界、缺失证据不误判并输出 `missingEvidenceReason`，重复调用结果深度相等，输入不被修改。",
+    "**AC-006.2**: 时间一致性：跨 Span 时间倒挂检测当子 Span 早于父 Span 超过 100ms 时记录 `time_inconsistency_ms` 且不改原始时间戳；`duration_ms` 依同进程单调时钟/OTLP 纳秒差口径计算。",
+    "**AC-007.1**: 多响应 Synthetic Stub 按请求指纹匹配的纯本地回归运行器（不依赖服务端与 45s 静默窗），退出码约定 0 通过 / 1 断言失败或命中阻断级规则 / 2 配置错误或指纹/夹具校验失败。",
+    "**AC-007.2**: 本地授权 Cassette 使用 AES-256-GCM 随机 IV 加密存储与校验（无弱算法可选）；指纹不命中一律硬失败（退出码 2）绝不回退真实模型；CI `actor_hash` 固定 `ci_runner:<pipeline_hash>`。",
+    "**AC-007.3**: 工作台真数据直连本地 `TraceStore`/只读 API（`DEPLOY_MODE=local` 仅 127.0.0.1），展示真实 Trace 列表/详情、五类 Token 成本与诊断结果，含空态与分页；不展示任何正文原值。"
   ]
 }

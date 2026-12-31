@@ -13,3 +13,7 @@ data/
 pgdata/
 
 .worktrees/
+
+# M1 local collector secrets & runtime
+.guanwei/
+.guanwei.yaml

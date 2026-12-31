@@ -1,0 +1,29 @@
+# 观微（Guanwei）M1 项目级本地配置示例：复制为 .guanwei.yaml 后按需修改。
+# 仅本机读取；路径/文件名/源码/提示词永不上传，只输出哈希与计数。
+version: 1
+project_id: guanwei-local
+git_root: '.'
+
+# Prompt 模板文件集合 → prompt_template_hash（模板指纹）
+prompt_templates:
+  - 'prompts/**/*.md'
+  - 'prompts/**/*.txt'
+
+# 每次调用变量渲染后的请求级文本 → rendered_prompt_hash（与模板指纹分离）
+rendered_prompts: []
+
+# Agent 配置文件 → agent_config_hash
+agent_configs:
+  - 'agent.config.json'
+
+# 工具 Schema 清单 → tool_schema_hash
+tool_schemas:
+  - 'tools/*.schema.json'
+
+# 设备 actor_hash 密钥：优先环境变量，其次受保护的本地密钥文件（chmod 600）
+actor:
+  key_env: GUANWEI_ACTOR_KEY
+  key_file: '.guanwei/actor.key'
+
+collector:
+  id: local
