@@ -1,0 +1,2489 @@
+{
+ "schema_version": "1.0",
+ "source_group": "synthetic",
+ "provenance": {
+  "generator": "src/eval/synthetic-samples.mjs",
+  "sample_count": 30,
+  "notes": [
+   "100% 抽象合成对照样本，无任何真实文本/源码/路径/身份信息；覆盖 3 条内置规则的正例、边界近失例与健康负例"
+  ]
+ },
+ "samples": [
+  {
+   "id": "synth-01",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": true,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "REPEAT_FAILURE_LOOP": [
+     "5a00000000000001",
+     "5a00000000000002",
+     "5a00000000000003"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000001",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000002",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000003",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-02",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": true,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "REPEAT_FAILURE_LOOP": [
+     "5a00000000000004",
+     "5a00000000000006",
+     "5a00000000000007"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000004",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "error",
+     "error_category": "COMMAND_FAILED",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000005",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.500Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000006",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "error",
+     "error_category": "COMMAND_FAILED",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000007",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "error",
+     "error_category": "COMMAND_FAILED",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.500Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000008",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "error",
+     "error_category": "COMMAND_FAILED",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000009",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "error",
+     "error_category": "COMMAND_FAILED",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.500Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-03",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": true,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "REPEAT_FAILURE_LOOP": [
+     "5a0000000000000a"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a0000000000000a",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "INVALID_ARGUMENT",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-04",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a0000000000000b",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000000c",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-05",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": true,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "FINISH_REASON_LENGTH": [
+     "5a0000000000000d"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a0000000000000d",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": "length",
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 800,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-06",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": true,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "FINISH_REASON_LENGTH": [
+     "5a0000000000000e"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a0000000000000e",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": "max_tokens",
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-07",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": true,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "FINISH_REASON_LENGTH": [
+     "5a0000000000000f"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a0000000000000f",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": 100,
+      "output": 1024,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "gen_ai.request.max_tokens": 1024
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-08",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000010",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": 100,
+      "output": 1023,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "gen_ai.request.max_tokens": 1024
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-09",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": true
+   },
+   "expected_evidence": {
+    "REPEATED_FILE_OR_FANOUT": [
+     "5a00000000000011",
+     "5a00000000000012",
+     "5a00000000000013"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000011",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_aaa111"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000012",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:10.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_aaa111"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000013",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:20.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_aaa111"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-10",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": true
+   },
+   "expected_evidence": {
+    "REPEATED_FILE_OR_FANOUT": [
+     "5a00000000000014",
+     "5a00000000000015",
+     "5a00000000000016"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000014",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_bbb222"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000015",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:05.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_bbb222"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000016",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:10.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_bbb222"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000017",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:15.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_bbb222"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-11",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": true
+   },
+   "expected_evidence": {
+    "REPEATED_FILE_OR_FANOUT": [
+     "5a00000000000018",
+     "5a00000000000019",
+     "5a0000000000001a",
+     "5a0000000000001b",
+     "5a0000000000001c",
+     "5a0000000000001d",
+     "5a0000000000001e"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000018",
+     "parent_span_id": null,
+     "kind": "subagent",
+     "name": "agent.orchestrator",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000019",
+     "parent_span_id": "5a00000000000018",
+     "kind": "subagent",
+     "name": "agent.child_1",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.100Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000001a",
+     "parent_span_id": "5a00000000000018",
+     "kind": "subagent",
+     "name": "agent.child_2",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.110Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000001b",
+     "parent_span_id": "5a00000000000018",
+     "kind": "subagent",
+     "name": "agent.child_3",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.120Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000001c",
+     "parent_span_id": "5a00000000000018",
+     "kind": "subagent",
+     "name": "agent.child_4",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.130Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000001d",
+     "parent_span_id": "5a00000000000018",
+     "kind": "subagent",
+     "name": "agent.child_5",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.140Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000001e",
+     "parent_span_id": "5a00000000000018",
+     "kind": "subagent",
+     "name": "agent.child_6",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.150Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-12",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a0000000000001f",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000020",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "error",
+     "error_category": "COMMAND_FAILED",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000021",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "error",
+     "error_category": "FILE_NOT_FOUND",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-13",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000022",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": "stop",
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-14",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000023",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": 500,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-15",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000024",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ccc333"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000025",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:01:10.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ccc333"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000026",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:02:20.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ccc333"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-16",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000027",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ddd444"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000028",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_eee555"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000029",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ddd444"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-17",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a0000000000002a",
+     "parent_span_id": null,
+     "kind": "subagent",
+     "name": "agent.orchestrator",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000002b",
+     "parent_span_id": "5a0000000000002a",
+     "kind": "subagent",
+     "name": "agent.child_1",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.100Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000002c",
+     "parent_span_id": "5a0000000000002a",
+     "kind": "subagent",
+     "name": "agent.child_2",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.110Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000002d",
+     "parent_span_id": "5a0000000000002a",
+     "kind": "subagent",
+     "name": "agent.child_3",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.120Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000002e",
+     "parent_span_id": "5a0000000000002a",
+     "kind": "subagent",
+     "name": "agent.child_4",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.130Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000002f",
+     "parent_span_id": "5a0000000000002a",
+     "kind": "subagent",
+     "name": "agent.child_5",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.140Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-18",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000030",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": "stop",
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000031",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ok1"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000032",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000033",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:03.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ok2"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000034",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": "stop",
+     "started_at": "2026-01-01T00:00:04.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-19",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000035",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "tool_result_size_bytes": 256000
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-20",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000036",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "error",
+     "error_category": "UNKNOWN_CATEGORY",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-21",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": true,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "FINISH_REASON_LENGTH": [
+     "5a00000000000037"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000037",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": 2000,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "gen_ai.request.max_tokens": 1024
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-22",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000038",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "tool_a",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000039",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "tool_b",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000003a",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "tool_a",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000003b",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "tool_b",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:03.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-23",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": true
+   },
+   "expected_evidence": {
+    "REPEATED_FILE_OR_FANOUT": [
+     "5a0000000000003c",
+     "5a0000000000003d",
+     "5a0000000000003e",
+     "5a0000000000003f",
+     "5a00000000000040",
+     "5a00000000000041",
+     "5a00000000000042"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a0000000000003c",
+     "parent_span_id": null,
+     "kind": "subagent",
+     "name": "agent.orchestrator",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000003d",
+     "parent_span_id": "5a0000000000003c",
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.100Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000003e",
+     "parent_span_id": "5a0000000000003c",
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.110Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000003f",
+     "parent_span_id": "5a0000000000003c",
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.120Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000040",
+     "parent_span_id": "5a0000000000003c",
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.130Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000041",
+     "parent_span_id": "5a0000000000003c",
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.140Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000042",
+     "parent_span_id": "5a0000000000003c",
+     "kind": "subagent",
+     "name": "agent.child_final",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.200Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-24",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": true,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "REPEAT_FAILURE_LOOP": [
+     "5a00000000000043"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000043",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "call_api",
+     "status": "error",
+     "error_category": "SCHEMA_MISMATCH",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-25",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": true,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "FINISH_REASON_LENGTH": [
+     "5a00000000000044"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000044",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": "length",
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000045",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "error",
+     "error_category": "COMMAND_FAILED",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-26",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000046",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_fff666"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000047",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "read_file",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_fff666"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-27",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": true,
+    "FINISH_REASON_LENGTH": true,
+    "REPEATED_FILE_OR_FANOUT": true
+   },
+   "expected_evidence": {
+    "REPEAT_FAILURE_LOOP": [
+     "5a00000000000049",
+     "5a0000000000004a",
+     "5a0000000000004b"
+    ],
+    "FINISH_REASON_LENGTH": [
+     "5a00000000000048"
+    ],
+    "REPEATED_FILE_OR_FANOUT": [
+     "5a00000000000049",
+     "5a0000000000004a",
+     "5a0000000000004b"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a00000000000048",
+     "parent_span_id": null,
+     "kind": "llm",
+     "name": "synth.llm",
+     "tool_name": null,
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": "length",
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {},
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000049",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ggg777"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000004a",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ggg777"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000004b",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "edit_file",
+     "status": "error",
+     "error_category": "TS2345",
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:03.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "anonymous_file_id": "f_ggg777"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-28",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": true,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {
+    "REPEAT_FAILURE_LOOP": [
+     "5a0000000000004c",
+     "5a0000000000004d",
+     "5a0000000000004e",
+     "5a0000000000004f"
+    ]
+   },
+   "spans": [
+    {
+     "span_id": "5a0000000000004c",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_same0001"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000004d",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_same0001"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000004e",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_same0001"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a0000000000004f",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:03.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_same0001"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-29",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000050",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_same0002"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000051",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_same0002"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000052",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_same0002"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  },
+  {
+   "id": "synth-30",
+   "source_group": "synthetic",
+   "labels": {
+    "REPEAT_FAILURE_LOOP": false,
+    "FINISH_REASON_LENGTH": false,
+    "REPEATED_FILE_OR_FANOUT": false
+   },
+   "expected_evidence": {},
+   "spans": [
+    {
+     "span_id": "5a00000000000053",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:00.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_diff0000"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000054",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:01.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_diff0001"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    },
+    {
+     "span_id": "5a00000000000055",
+     "parent_span_id": null,
+     "kind": "tool",
+     "name": "synth.tool",
+     "tool_name": "bash",
+     "status": "ok",
+     "error_category": null,
+     "finish_reason": null,
+     "started_at": "2026-01-01T00:00:02.000Z",
+     "duration_ms": 100,
+     "tokens": {
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null
+     },
+     "attributes": {
+      "action_hash": "a_diff0002"
+     },
+     "field_sources": {
+      "kind": "heuristic_inferred"
+     }
+    }
+   ]
+  }
+ ]
+}
