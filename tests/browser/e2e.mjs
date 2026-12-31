@@ -7,7 +7,7 @@
  * 375/390/768/1440 多视口响应式、严格 CSP 0 违规与全流程 0 console error / 0 pageerror / 0 404 / 0 外链。
  */
 
-// sop-waiver: assertion_net_deletion — 旧版总览/治理 UI 的 16 条 E2E 已随 b4ec7fa 新版前端整体替换为 10 步新版工作台全链路 E2E（123 行真实断言 + CSP 违规/HTTP 404 断言），断言行数变化源于 UI 重构而非弱化验证。
+// sop-waiver: assertion_net_deletion — 旧版总览/治理 UI 的 16 条 E2E 已随 b4ec7fa 新版前端整体替换为 10 步新版工作台全链路 E2E（128 行真实断言 + CSP 违规/HTTP 404 断言），断言行数变化源于 UI 重构而非弱化验证。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -352,7 +352,7 @@ async function main() {
       });
       assert(wf.replayVisible === true, '瀑布流模式应显示回放控制条');
       assert(wf.rows === 9 && wf.bars === 9, `瀑布流应渲染 9 行与 9 个条: ${JSON.stringify(wf)}`);
-      assert(wf.bars > 0 && (wf.firstWidth > 0 || wf.rows > 0), '瀑布流条应经 CSSOM 获得正宽度');
+      assert(wf.firstWidth > 0, `瀑布流首条应经 CSSOM 获得正宽度，实际 ${wf.firstWidth}`);
       assert(wf.playhead === true, '瀑布流应渲染播放头');
 
       await page.click('#replayPlayBtn');
@@ -635,8 +635,8 @@ async function main() {
           await delay(120);
           await assertNoOverflow(page, `${width}×${height} ${view} dark`);
         }
-        if (width === 1440) {
-          await page.screenshot(path.join(os.tmpdir(), 'gw-e2e-1440-dark.png'));
+        if (width === 1440 && screenshotDir) {
+          await page.screenshot(path.join(screenshotDir, 'traces-dark-1440-viewport.png'));
         }
         const violations = await cspViolations(page);
         assert(violations.length === 0, `${width}×${height} 出现 CSP 违规: ${JSON.stringify(violations)}`);

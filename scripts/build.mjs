@@ -19,7 +19,7 @@ export const REPO_ROOT = path.resolve(__dirname, '..');
 export const DEFAULT_SOURCE_DIR = path.join(REPO_ROOT, 'web', 'src');
 export const DEFAULT_DIST_DIR = path.join(REPO_ROOT, 'dist');
 export const BUILD_VERSION = '0.3.0';
-export const REQUIRED_ARTIFACTS = Object.freeze(['index.html', 'styles.css', 'app.mjs', 'data.mjs', 'manifest.json']);
+export const REQUIRED_ARTIFACTS = Object.freeze(['index.html', 'styles.css', 'app.mjs', 'data.mjs', 'favicon.svg', 'manifest.json']);
 
 export const SECURITY_SCAN_RULES = Object.freeze([
   {
