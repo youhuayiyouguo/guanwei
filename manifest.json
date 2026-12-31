@@ -1,14 +1,14 @@
 {
   "buildVersion": "0.3.0",
   "sourceDir": "web/src",
-  "generatedAt": "2026-12-31T06:52:57.484Z",
-  "fileCount": 13,
-  "totalBytes": 245278,
+  "generatedAt": "2026-12-31T07:28:44.547Z",
+  "fileCount": 14,
+  "totalBytes": 269532,
   "files": [
     {
       "path": "app.mjs",
-      "bytes": 49538,
-      "sha256": "8e2193b286b7c9b19dc2f2bd051691bf097ac25dec886569256d348989fe15b5"
+      "bytes": 58531,
+      "sha256": "b37b3360f787ce9d071a0e48110e3bda340f25ea1b1ee3c5dfeda3c6bb372c61"
     },
     {
       "path": "core/diagnostics.mjs",
@@ -52,8 +52,13 @@
     },
     {
       "path": "index.html",
-      "bytes": 19075,
-      "sha256": "c86213c8c8b4cac666de09ce571a52998dcb91230922205eeb03808509d8442b"
+      "bytes": 19340,
+      "sha256": "4f8e94565cf4744cd990265ef132213031c17e311d3fb5174dc86638a99cf470"
+    },
+    {
+      "path": "local-source.mjs",
+      "bytes": 14379,
+      "sha256": "9ad39d436fcea583f1e472e9db0b872184c99a11688efde51c4e46a930a2e617"
     },
     {
       "path": "sources/source-contract.mjs",
@@ -67,8 +72,8 @@
     },
     {
       "path": "styles.css",
-      "bytes": 34980,
-      "sha256": "ae0a45e1ba1ed4b101cfe5edb8244bc982f25367f160f1c45166435b4a715266"
+      "bytes": 35597,
+      "sha256": "dcd710c7b3533ab918d1bad5f4dcd0205b8e26771fa6a47f678ac7b8ed64a0b1"
     }
   ]
 }

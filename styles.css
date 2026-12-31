@@ -1955,7 +1955,7 @@ textarea:focus-visible {
   margin-top: 10px;
 }
 
-.info-card-note {
+.info-card-body p.info-card-note {
   margin-top: 10px;
 }
 
@@ -2012,4 +2012,41 @@ textarea:focus-visible {
 
 .eval-progress-fill {
   width: var(--eval-width, 0%);
+}
+
+/* ---------- M1 local read-only data source hooks ---------- */
+#sourceToggleBtn.is-local {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.local-diag-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.local-diag-summary {
+  flex: 1 1 180px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.local-diag-empty {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.local-git-warn {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 820px) {
+  #sourceToggleBtn {
+    display: none;
+  }
 }

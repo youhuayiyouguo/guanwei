@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="guanwei-local-api" content="auto" />
   <title>观微 Guanwei · 开源企业级 Agent 调试、监测与评测工作台</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./styles.css" />
@@ -80,6 +81,8 @@
             <span class="chip-divider" aria-hidden="true">·</span>
             <span class="chip-sub">本机 127.0.0.1</span>
           </div>
+
+          <button class="btn-secondary btn-sm" id="sourceToggleBtn" type="button" aria-pressed="false" title="切换数据源：内置示例 / 真实本机（只读本机 API）">数据源：内置示例</button>
 
           <button class="btn-secondary btn-sm" id="liveTailBtn" type="button" title="模拟一条新的 OTLP Trace 实时流入列表">
             <span class="live-dot" aria-hidden="true"></span>
