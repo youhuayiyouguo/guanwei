@@ -137,7 +137,9 @@ export const ALLOWED_SPAN_ATTRIBUTE_KEYS = Object.freeze(
     'plugin_id_hash',
     'skill_path_count',
     'permission_mode',
-    'source'
+    'source',
+    'anonymous_file_id',
+    'file_id_hash'
   ])
 );
 
