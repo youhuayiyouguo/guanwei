@@ -54,7 +54,7 @@
 
 - **Decision**：
   1. `src/api/local-api.mjs` 新增 `decodePathSegment(raw)`：`decodeURIComponent` 抛出 `URIError` 时转为 `LocalApiError('INVALID_PATH_ENCODING', 400)`；`/api/traces/:id` 与 `/api/traces/:id/spans` 统一使用；异步路由 `.catch` 识别 `LocalApiError` 输出 `400` JSON 且携带严格 CSP 安全头；Red proof `BUG-GT-002` 先行失败后转绿；
-  2. `scripts/test-pg-live.mjs`：`GUANWEI_TEST_PG_URL` 未设置 → 输出 `{executed:false, skipped:true, ok:true, reason:'GUANWEI_TEST_PG_URL_NOT_SET'}` 并 exit 0（明示非通过）；设置 → `loadPgPool` 动态加载 `pg`，依次断言 `migrate_up_idempotent`、`tables_exist`、`insert_fresh`、`insert_idempotent`、`get_trace`、`get_missing_trace_null`、`list_traces_cursor`、`list_spans_cursor`、`trace_truncation`、`migrate_down`，任一失败 exit 1；`npm run test:pg-live` 注册；
+  2. `scripts/test-pg-live.mjs`：`GUANWEI_TEST_PG_URL` 未设置 → 输出 `{executed:false, skipped:true, ok:true, reason:'GUANWEI_TEST_PG_URL_NOT_SET'}` 并 exit 0（明示非通过）；设置 → `loadPgPool` 动态加载 `pg`，依次断言 `migrate_up_idempotent`、`tables_exist`、`insert_fresh`、`insert_idempotent`、`get_trace`、`get_missing_trace_null`、`list_traces_cursor`、`list_spans_cursor`、`trace_truncation`、`migrate_down`（按迁移契约 down 仅删除业务表 `gw_spans`/`gw_traces`，`gw_schema_migrations` 作为迁移记录表保留且版本行清空），任一失败 exit 1；跳过提示与脚本头部统一使用门控变量 `GUANWEI_TEST_PG_URL`；`npm run test:pg-live` 注册；
   3. 不下载/安装任何 PostgreSQL 二进制，不修改系统环境；
   4. 回滚：本轮仅新增/修改源码、脚本、测试、文档与 fixture；整体回退基准 `origin/main` `5ab7a3c`；`public-derived.json` 可由导入脚本重建；`docs/m1-ground-truth-report.md` 可由 `npm run eval:ground-truth` 重建；无数据库结构变更（PG 迁移脚本沿用 r1 `0001_init` 并新增真库脚本验证）。
 - **Consequences**：畸形路径不再 500；真实 PG 测试门控诚实且一键可用；无外部依赖与系统改动。

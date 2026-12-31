@@ -37,6 +37,7 @@
 
 ## Implementation Notes
 
+- **UAT 修复**：L4 首轮 REJECTED 发现 `scripts/test-pg-live.mjs` 两处阻断缺陷（down 后误断言保留的 `gw_schema_migrations` 被删；跳过提示误写 `GUANWEI_PG_URL`），已按 Red-to-Green 修复（red proof `BUG-UAT-001`）并补测试；同时清理诊断死三元、盲测 CLI `--bootstrap` 校验并扩展 `/spans` 畸形编码测试。
 - **Red-to-Green 记录**：`BUG-GT-001`（`solo-sop record-red --cmd "node --test tests/m1-diagnostics.test.mjs" --id BUG-GT-001` exitCode=1）；`BUG-GT-002`（`solo-sop record-red --cmd "node --test tests/m1-api.test.mjs" --id BUG-GT-002` exitCode=1）。均先失败后修复转绿。
 - **公开样本**：25 条（`public_derived`，revision `35455389ab51bf5e2306bfd436ef72d0f98bf882`）；**合成样本**：30 条（`synthetic`）；合计 N=55。
 - **实测结果（修复后 v2）**：overall `REPEAT_FAILURE_LOOP` TP13/FP1/FN6/TN35（Recall 68.4% [46.0%,84.6%]，Precision 92.9% [68.5%,98.7%]，FPR 2.8% [0.5%,14.2%]）；`FINISH_REASON_LENGTH` 14/14（Recall/Precision 100%，FPR 0.0% [0.0%,8.6%]）；`REPEATED_FILE_OR_FANOUT` 29/29（Recall/Precision 100%，FPR 0.0% [0.0%,12.9%]）。修复前 v1 overall R1 TP15/FP7/FN4/TN29（Precision 68.2%，FPR 19.4%，Recall 78.9%）。全部失败项与权衡在报告第 5/6 节如实披露。

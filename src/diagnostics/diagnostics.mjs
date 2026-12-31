@@ -152,7 +152,7 @@ export function detectRepeatFailureLoop(spans = [], { threshold = 3, identicalTh
   let actionRun = [];
   for (const span of ordered) {
     const attrs = span.attributes || {};
-    const actionHash = span.action_hash || attrs.action_hash || attrs.file_id_hash ? span.action_hash || attrs.action_hash : null;
+    const actionHash = span.action_hash || attrs.action_hash || null;
     if (!actionHash) {
       prevAction = null;
       actionRun = [];

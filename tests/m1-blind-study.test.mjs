@@ -163,6 +163,9 @@ test('[AC-003.2] 盲测计分 CLI：--template 仅输出空白表头（零伪造
     const bad = spawnSync(process.execPath, [CLI, '--input', badPath, '--json'], { encoding: 'utf8', timeout: 15000 });
     assert.equal(bad.status, 2);
     assert.ok(bad.stderr.includes('INVALID_INPUT'));
+    const badBootstrap = spawnSync(process.execPath, [CLI, '--input', jsonPath, '--bootstrap', 'abc'], { encoding: 'utf8', timeout: 15000 });
+    assert.equal(badBootstrap.status, 2);
+    assert.ok(badBootstrap.stderr.includes('INVALID_INPUT'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

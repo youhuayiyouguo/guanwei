@@ -73,9 +73,14 @@ function main() {
     } else {
       records = parseCsv(raw);
     }
+    const bootstrapRaw = value('bootstrap');
+    const bootstrapIterations = bootstrapRaw === null ? 1000 : Number(bootstrapRaw);
+    if (!Number.isInteger(bootstrapIterations) || bootstrapIterations < 1 || bootstrapIterations > 100000) {
+      throw new BlindStudyError('INVALID_INPUT', '--bootstrap 需为 1-100000 的整数');
+    }
     const result = scoreBlindStudy(records, {
       seed: value('seed') || 'guanwei-blind-v1',
-      bootstrapIterations: Number(value('bootstrap') || '1000')
+      bootstrapIterations
     });
     if (argv.includes('--json')) {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

@@ -14,7 +14,7 @@
  *
  * 启动本地 PG 16（需本机已安装 Docker/OrbStack）：
  *   docker compose -f compose.local.yml up -d
- *   export GUANWEI_PG_URL=postgres://guanwei:guanwei_local_dev@127.0.0.1:5433/guanwei
+ *   export GUANWEI_TEST_PG_URL=postgres://guanwei:guanwei_local_dev@127.0.0.1:5433/guanwei
  *   npm install            # 安装 optionalDependencies 中的 pg 驱动
  *   npm run test:pg-live
  */
@@ -122,8 +122,14 @@ async function runLive() {
     record('trace_truncation', truncResult.truncated === 2 && truncated.spans.length === 3 && truncated.truncation_count === 2 && keptIds.includes('a'.repeat(16)) && keptIds.includes('b'.repeat(16)), `truncated=${truncResult.truncated} kept=${truncated.spans.length} count=${truncated.truncation_count}`);
 
     const down = await runMigrations(pool, { direction: 'down' });
-    const afterDown = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('gw_spans','gw_traces','gw_schema_migrations')");
-    record('migrate_down', down.applied.length === 0 && (afterDown.rows || []).length === 0, `executed=${down.executed.join(',')} remaining=${(afterDown.rows || []).length}`);
+    // 迁移契约：down 仅删除业务表 gw_spans / gw_traces，gw_schema_migrations 作为迁移记录表保留（版本记录已清除，applied=[]）
+    const afterDown = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('gw_spans','gw_traces')");
+    const bookkeeping = await pool.query("SELECT COUNT(*)::int AS count FROM gw_schema_migrations");
+    record(
+      'migrate_down',
+      down.applied.length === 0 && (afterDown.rows || []).length === 0 && Number(bookkeeping.rows?.[0]?.count ?? -1) === 0,
+      `executed=${down.executed.join(',')} remaining_business_tables=${(afterDown.rows || []).length} migration_rows=${bookkeeping.rows?.[0]?.count}`
+    );
     return { executed: true, ok: true, project_id: projectId, checks };
   } finally {
     await pool.end().catch(() => {});
@@ -139,7 +145,7 @@ async function main() {
           skipped: true,
           ok: true,
           reason: SKIP_REASON,
-          message: 'GUANWEI_TEST_PG_URL 未设置：真实 PostgreSQL 16 集成测试未执行（非通过）。具备环境后执行：docker compose -f compose.local.yml up -d && export GUANWEI_PG_URL=postgres://guanwei:guanwei_local_dev@127.0.0.1:5433/guanwei && npm install && npm run test:pg-live'
+          message: 'GUANWEI_TEST_PG_URL 未设置：真实 PostgreSQL 16 集成测试未执行（非通过）。具备环境后执行：docker compose -f compose.local.yml up -d && export GUANWEI_TEST_PG_URL=postgres://guanwei:guanwei_local_dev@127.0.0.1:5433/guanwei && npm install && npm run test:pg-live'
         },
         null,
         2

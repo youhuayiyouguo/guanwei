@@ -327,7 +327,7 @@ test('[AC-007.3] 静态托管与错误处理：HTML 注入本机 API 标记、�
 
 test('[AC-004.1] 畸形百分号编码路径返回 400 JSON（INVALID_PATH_ENCODING），不产生 500 或进程异常', async () => {
   await withApi(async ({ port }) => {
-    for (const reqPath of ['/api/traces/%E0%A4%A', '/api/traces/%E0%A4%A/spans', '/api/traces/%ZZ', '/api/traces/%C0%AF']) {
+    for (const reqPath of ['/api/traces/%E0%A4%A', '/api/traces/%E0%A4%A/spans', '/api/traces/%ZZ', '/api/traces/%ZZ/spans', '/api/traces/%C0%AF', '/api/traces/%C0%AF/spans']) {
       const res = await request({ port, reqPath });
       assert.equal(res.status, 400, `${reqPath} 应返回 400，实际 ${res.status}: ${res.body.slice(0, 120)}`);
       assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
