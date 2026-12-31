@@ -8,7 +8,7 @@
   "verification": {
     "L1": [
       "node --check scripts/preview-server.mjs && node --check scripts/build.mjs && node --check bin/guanwei.mjs",
-      "find web/src src bin tests -name '*.mjs' -print0 | xargs -0 -n1 node --check",
+      "find web/src src bin tests scripts -name '*.mjs' -print0 | xargs -0 -n1 node --check",
       "node scripts/build.mjs --check",
       "node bin/guanwei.mjs --help > /dev/null"
     ],

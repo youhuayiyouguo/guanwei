@@ -16,7 +16,13 @@
     "build": "node scripts/build.mjs",
     "build:check": "node scripts/build.mjs --check",
     "collector": "node bin/guanwei.mjs collector",
-    "store:migrate": "node bin/guanwei.mjs store migrate --up"
+    "store:migrate": "node bin/guanwei.mjs store migrate --up",
+    "eval:ground-truth": "node scripts/eval-ground-truth.mjs",
+    "bench:locate": "node scripts/bench-locate.mjs",
+    "score:blind-study": "node scripts/score-blind-study.mjs",
+    "test:pg-live": "node scripts/test-pg-live.mjs",
+    "import:public-gt": "node scripts/import-public-gt.mjs",
+    "build:synthetic-gt": "node scripts/build-synthetic-gt.mjs"
   },
   "bin": {
     "guanwei": "bin/guanwei.mjs"

@@ -1,37 +1,13 @@
 {
   "schemaVersion": "1.1.0",
-  "generatedAt": "2026-12-31T07:06:23.646Z",
+  "generatedAt": "2026-12-31T07:46:39.280Z",
   "sourceFile": ".sop/current/01-req.md",
-  "specSha256": "4d70ecbaa0fe23c8751c81645192d6c21100652db5ffe28e61efa67724f3ca77",
+  "specSha256": "879408f9e387319244495e46eafbf4a69ad31d89e77bfec176024032dd4a05da",
   "changeType": "new_feature",
   "riskLevel": "critical",
-  "riskScore": 13,
-  "requiresHumanApprovalAtS2": true,
+  "riskScore": 7,
+  "requiresHumanApprovalAtS2": false,
   "domains": [
-    {
-      "id": "auth_or_payment",
-      "label": "Auth / Permissions / Payment / Funds",
-      "zhLabel": "鉴权/权限/支付/资金",
-      "riskWeight": 3,
-      "source": "rule",
-      "evidence": [
-        {
-          "line": 4,
-          "keyword": "Token",
-          "excerpt": "- **迭代主题**：M1（V0.1 本地调试与 Stub/Cassette 闭环）完整交付：阶段 0 工具 Span 补测、Docker Compose + PostgreSQL + TraceStore 底座、本机 OTLP/HTTP "
-        },
-        {
-          "line": 35,
-          "keyword": "权限",
-          "excerpt": "- **AC-004.3**: 设备级 `actor_hash = actor_ + HMAC-SHA-256(secret, 'guanwei-actor-v1:<project_id>')[0..32]`，密钥来自环境变量或 0600 "
-        },
-        {
-          "line": 42,
-          "keyword": "Token",
-          "excerpt": "### REQ-006: 五类 Token 分档计价与时间一致性（R2）"
-        }
-      ]
-    },
     {
       "id": "db_schema",
       "label": "Database Schema & Data Migration",
@@ -40,19 +16,9 @@
       "source": "rule",
       "evidence": [
         {
-          "line": 15,
-          "keyword": "SQL",
-          "excerpt": "- **AC-001.2**: 记录本机环境先验（Node 22.x、Claude Code 2.1.352、Docker/Compose 不可用）；无 Docker 的回退策略：`compose.local.yml`、SQL 迁移、`Pg"
-        },
-        {
-          "line": 19,
-          "keyword": "postgres",
-          "excerpt": "- **AC-002.1**: `compose.local.yml` 使用 `postgres:16`（16+），仅将端口映射至 `127.0.0.1`（绝不出现 `0.0.0.0` 或无绑定端口映射），配置 `pg_isready` h"
-        },
-        {
-          "line": 21,
-          "keyword": "SQL",
-          "excerpt": "- **AC-002.3**: `PgTraceStore` 100% 参数化 SQL（所有事件字段经 `$n` 绑定，事件值绝不拼接进 SQL 文本）；幂等写入使用 `ON CONFLICT (project_id, trace_id, "
+          "line": 30,
+          "keyword": "表结构",
+          "excerpt": "- **AC-004.2**: 完善 `npm run test:pg-live`（`scripts/test-pg-live.mjs`，`GUANWEI_TEST_PG_URL` 门控）：设置时真实连接 PostgreSQL 覆盖 `00"
         }
       ]
     },
@@ -64,28 +30,9 @@
       "source": "rule",
       "evidence": [
         {
-          "line": 34,
-          "keyword": "渲染",
-          "excerpt": "- **AC-004.2**: 确定性哈希规范化：按仓库相对 POSIX 路径 UTF-8 字典序排序；UTF-8 去 BOM、CRLF/CR 归一 LF、去除每行尾随空白；`.json` 按逻辑键字典序稳定序列化；`prompt_temp"
-        },
-        {
-          "line": 44,
-          "keyword": "UI",
-          "excerpt": "- **AC-006.1**: `computeTraceCost` 按 `input`/`output`/`cache_read`/`cache_write`/`reasoning` 五类 Token 独立单价计算，带 `pricing_"
-        }
-      ]
-    },
-    {
-      "id": "external_api",
-      "label": "External API / Webhook / Third-Party Integration",
-      "zhLabel": "第三方接口/Webhook集成",
-      "riskWeight": 2,
-      "source": "rule",
-      "evidence": [
-        {
-          "line": 8,
-          "keyword": "S3",
-          "excerpt": "- **分轮接力**：R1（阶段 0 补测 + S0–S3 设计 + 采集与存储底座）→ R2（诊断规则 + 五类计价 + CLI/CI 回归卡点 + 工作台直连 + 测试与提测）"
+          "line": 24,
+          "keyword": "跳转",
+          "excerpt": "- **AC-003.1**: 落地无头自动化基准 `scripts/bench-locate.mjs`（`npm run bench:locate`，核心 `src/eval/locate-bench.mjs`），对 Ground Tru"
         }
       ]
     },
@@ -97,19 +44,9 @@
       "source": "rule",
       "evidence": [
         {
-          "line": 19,
+          "line": 30,
           "keyword": "幂等",
-          "excerpt": "- **AC-002.1**: `compose.local.yml` 使用 `postgres:16`（16+），仅将端口映射至 `127.0.0.1`（绝不出现 `0.0.0.0` 或无绑定端口映射），配置 `pg_isready` h"
-        },
-        {
-          "line": 20,
-          "keyword": "幂等",
-          "excerpt": "- **AC-002.2**: `TraceStore` 契约校验与 `MemoryTraceStore` 完整实现：`upsertSpans` 幂等去重（同 project/trace/span 重复写入不新增且计数为 duplicate"
-        },
-        {
-          "line": 21,
-          "keyword": "幂等",
-          "excerpt": "- **AC-002.3**: `PgTraceStore` 100% 参数化 SQL（所有事件字段经 `$n` 绑定，事件值绝不拼接进 SQL 文本）；幂等写入使用 `ON CONFLICT (project_id, trace_id, "
+          "excerpt": "- **AC-004.2**: 完善 `npm run test:pg-live`（`scripts/test-pg-live.mjs`，`GUANWEI_TEST_PG_URL` 门控）：设置时真实连接 PostgreSQL 覆盖 `00"
         }
       ]
     },
@@ -121,77 +58,53 @@
       "source": "rule",
       "evidence": [
         {
-          "line": 35,
-          "keyword": "secret",
-          "excerpt": "- **AC-004.3**: 设备级 `actor_hash = actor_ + HMAC-SHA-256(secret, 'guanwei-actor-v1:<project_id>')[0..32]`，密钥来自环境变量或 0600 "
-        },
-        {
-          "line": 50,
-          "keyword": "加密",
-          "excerpt": "- **AC-007.2**: 本地授权 Cassette 使用 AES-256-GCM 随机 IV 加密存储与校验（无弱算法可选）；指纹不命中一律硬失败（退出码 2）绝不回退真实模型；CI `actor_hash` 固定 `ci_runn"
-        }
-      ]
-    },
-    {
-      "id": "cli_or_sdk",
-      "label": "CLI Tool / Library / Public Contract",
-      "zhLabel": "CLI工具/SDK/公开契约",
-      "riskWeight": 1,
-      "source": "rule",
-      "evidence": [
-        {
-          "line": 1,
-          "keyword": "CLI",
-          "excerpt": "# 观微（Guanwei）M1 — 本机 OTLP Relay + PostgreSQL 存储 + 诊断计价 + 工作台真数据直连 + 纯本地 CLI/CI 回归卡点（T2）"
-        },
-        {
           "line": 4,
-          "keyword": "CLI",
-          "excerpt": "- **迭代主题**：M1（V0.1 本地调试与 Stub/Cassette 闭环）完整交付：阶段 0 工具 Span 补测、Docker Compose + PostgreSQL + TraceStore 底座、本机 OTLP/HTTP "
+          "keyword": "脱敏",
+          "excerpt": "- **迭代主题**：落地 M1 Ground Truth 客观验收套件与报告（公开 CC BY 4.0 脱敏样本 ≥15 + 合成正负对照 ≥21，合计 N ≥ 36；分来源/分规则 Recall/Precision/FPR 与 95% "
         },
         {
-          "line": 8,
-          "keyword": "CLI",
-          "excerpt": "- **分轮接力**：R1（阶段 0 补测 + S0–S3 设计 + 采集与存储底座）→ R2（诊断规则 + 五类计价 + CLI/CI 回归卡点 + 工作台直连 + 测试与提测）"
+          "line": 5,
+          "keyword": "脱敏",
+          "excerpt": "- **Linear 工单**：YOU-6（https://linear.app/youhuayiyouguo/issue/YOU-6/观微-m1-ground-truth-客观验收公开-cc-by-40-脱敏样本-95percent-wi"
+        },
+        {
+          "line": 12,
+          "keyword": "脱敏",
+          "excerpt": "### REQ-001: 公开 CC BY 4.0 脱敏样本 + 合成正负对照（零原始内容入仓）"
         }
       ]
     }
   ],
   "ignoredNegations": [
     {
-      "line": 33,
+      "line": 19,
       "reason": "negation_clause",
-      "excerpt": "不包含本机绝对路径、文件名、源码或提示词内容"
+      "excerpt": "不修改样本）"
     },
     {
-      "line": 53,
+      "line": 36,
       "reason": "out_of_scope_heading",
       "excerpt": "## Out of Scope（本轮非目标）"
     },
     {
-      "line": 55,
+      "line": 38,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本轮不做 M2/M3：OIDC/RBAC/RLS、OTLP/HTTP JSON 与 gRPC（`:4317`）、45s 静默窗口与 `pending` 尾采样、受控导出、受限 Worker/Egr"
+      "excerpt": "- 本轮不下载/安装便携 PostgreSQL 二进制、不修改系统环境、不执行真实 PostgreSQL 容器集成（无 Docker/连接串时由 `GUANWEI_TEST_PG_URL` 门控，PR"
     },
     {
-      "line": 56,
+      "line": 39,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本轮不引入第三方前端框架或打包器；前端保持零第三方依赖原生 ESM；后端运行时核心零第三方依赖，`pg` 仅作为启用 PostgreSQL 存储时的 optionalDependency。"
+      "excerpt": "- 本轮不将任何公开轨迹原始源码/issue/prompt/response/路径/邮箱/身份标识入仓；不下载全量 2.08 GB 数据集（仅 HTTP Range 读取单个 Row Group 的少"
     },
     {
-      "line": 57,
+      "line": 40,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本轮不把任何提示词、响应、源码、工具入参/出参正文、用户身份值写入日志、文件、数据库或报告；不落盘抓包属性值。"
+      "excerpt": "- 本轮不为刷指标篡改标签或删除难例；不伪造真人盲测数据（真人 ≥8 人盲测待招募执行）。"
     },
     {
-      "line": 58,
+      "line": 41,
       "reason": "out_of_scope_section",
-      "excerpt": "- 本机当前无 Docker，故本轮不执行真实 PostgreSQL 容器集成测试（由 `GUANWEI_TEST_PG_URL` 门控，待环境具备后补跑）；不因此降低 SQL 迁移与 `PgTrac"
-    },
-    {
-      "line": 59,
-      "reason": "out_of_scope_section",
-      "excerpt": "- R1 不合并 PR、不推送 `gh-pages`、不改动 `main` 与已发布分支历史；不转派 `worker-start`。"
+      "excerpt": "- 本轮不修改 `main`、不合并 PR、不发布 `gh-pages`、不转派或套娃 `worker-start`；不引入任何第三方运行时依赖。"
     }
   ],
   "requiredStages": [
@@ -256,43 +169,27 @@
     "L1:static_lint_build",
     "L2:unit_tests",
     "S5:anti_cheat_diff_audit",
-    "L2:auth_negative_tests",
-    "L2:idempotency_and_replay_tests",
-    "L4:fresh_context_uat",
     "L2:migration_up_and_rollback_tests",
     "L2:existing_data_compatibility_tests",
     "L3:e2e_critical_user_flow",
     "L3:zero_console_and_page_errors",
-    "L2:timeout_retry_degradation_tests",
-    "L3:sandbox_or_contract_smoke",
     "L2:concurrency_and_race_condition_tests",
     "L3:latency_or_throughput_baseline",
     "L1:secret_and_pii_leak_scan",
     "L2:sanitization_and_redaction_tests",
-    "L2:cli_subprocess_blackbox_tests",
-    "L2:exit_code_and_json_contract_tests",
+    "L4:fresh_context_uat",
     "S6:release_smoke_and_rollback_plan"
   ],
   "archRequirements": [
-    "security_and_permission_model",
-    "idempotency_and_audit_trail",
     "schema_definition",
     "migration_and_rollback_plan",
-    "api_contract_and_error_handling",
-    "timeout_and_fallback_strategy",
     "concurrency_and_locking_strategy",
     "pii_redaction_and_encryption"
   ],
   "extractedCandidateRequirements": [
     "**项目**：观微（Guanwei）— 开源企业自托管 Agent 调试、监测与评测工作台（个人开源项目 `youhuayiyouguo/guanwei`）",
-    "**Linear 工单**：YOU-5（https://linear.app/youhuayiyouguo/issue/YOU-5/观微-m1本机-otlp-relay-postgresql-存储-诊断计价-工作台真数据直连-纯本地-clici-回归卡点t2）",
-    "**基线**：`origin/main` @ `e2d38ec`（Phase 1 已发布基线，构建 0.3.0）；架构契约 `docs/architecture-v1.5.md` 与 `docs/stage0-host-otel-matrix.md`",
-    "**分支**：`feat/m1-local-relay-and-ci`（独立 worktree `.worktrees/m1-local-relay-and-ci`，单分支单 PR）",
-    "**分轮接力**：R1（阶段 0 补测 + S0–S3 设计 + 采集与存储底座）→ R2（诊断规则 + 五类计价 + CLI/CI 回归卡点 + 工作台直连 + 测试与提测）",
-    "**AC-005.2**: 诊断确定性与边界：空输入、等值边界、缺失证据不误判并输出 `missingEvidenceReason`，重复调用结果深度相等，输入不被修改。",
-    "**AC-006.2**: 时间一致性：跨 Span 时间倒挂检测当子 Span 早于父 Span 超过 100ms 时记录 `time_inconsistency_ms` 且不改原始时间戳；`duration_ms` 依同进程单调时钟/OTLP 纳秒差口径计算。",
-    "**AC-007.1**: 多响应 Synthetic Stub 按请求指纹匹配的纯本地回归运行器（不依赖服务端与 45s 静默窗），退出码约定 0 通过 / 1 断言失败或命中阻断级规则 / 2 配置错误或指纹/夹具校验失败。",
-    "**AC-007.2**: 本地授权 Cassette 使用 AES-256-GCM 随机 IV 加密存储与校验（无弱算法可选）；指纹不命中一律硬失败（退出码 2）绝不回退真实模型；CI `actor_hash` 固定 `ci_runner:<pipeline_hash>`。",
-    "**AC-007.3**: 工作台真数据直连本地 `TraceStore`/只读 API（`DEPLOY_MODE=local` 仅 127.0.0.1），展示真实 Trace 列表/详情、五类 Token 成本与诊断结果，含空态与分页；不展示任何正文原值。"
+    "**Linear 工单**：YOU-6（https://linear.app/youhuayiyouguo/issue/YOU-6/观微-m1-ground-truth-客观验收公开-cc-by-40-脱敏样本-95percent-wilson-报告与-apipg）",
+    "**基线**：`origin/main` @ `5ab7a3c`（M1 已发布基线）；规范参考 `docs/architecture-v1.5.md`（ADR-011）与 `docs/stage0-host-otel-matrix.md`",
+    "**分支**：`feat/m1-ground-truth-eval`（独立 worktree `.worktrees/m1-ground-truth-eval`，单分支单 PR）"
   ]
 }
