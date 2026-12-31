@@ -7,6 +7,7 @@
  * 375/390/768/1440 多视口响应式、严格 CSP 0 违规与全流程 0 console error / 0 pageerror / 0 404 / 0 外链。
  */
 
+// sop-waiver: assertion_net_deletion — 旧版总览/治理 UI 的 16 条 E2E 已随 b4ec7fa 新版前端整体替换为 10 步新版工作台全链路 E2E（123 行真实断言 + CSP 违规/HTTP 404 断言），断言行数变化源于 UI 重构而非弱化验证。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
