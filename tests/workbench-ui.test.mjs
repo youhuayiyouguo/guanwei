@@ -76,7 +76,7 @@ test('[AC-001.2] 新版前端四文件已移植：三视图壳层、零第三方
 
   const app = read('web/src/app.mjs');
   const imports = Array.from(app.matchAll(/^import\s+[^'"]*from\s+['"]([^'"]+)['"]/gm)).map((m) => m[1]);
-  assert.deepEqual(imports, ['./data.mjs'], 'app.mjs 仅允许引用本地 ./data.mjs，保持零第三方依赖');
+  assert.deepEqual(imports, ['./data.mjs', './local-source.mjs'], 'app.mjs 仅允许引用本地相对模块，保持零第三方依赖');
   assert.equal(/https?:\/\//i.test(app), false, 'app.mjs 不应包含任何外链 URL');
 
   const data = read('web/src/data.mjs');
