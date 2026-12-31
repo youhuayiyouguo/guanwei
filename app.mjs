@@ -1,1058 +1,1339 @@
-/**
- * 观微（Guanwei）工作台前端入口（ADR-005）。
- * 严格 CSP：无内联事件 / 无内联样式；所有交互经事件委托与受控 DOM 构建。
- */
+import { PROJECTS, ASSET_INVENTORY, SDK_SNIPPETS, REDACTION_PRESETS } from './data.mjs';
 
-import { DATASET } from './data.mjs';
-import { createStaticSource } from './sources/static-source.mjs';
-import {
-  renderOverview,
-  renderRunRows,
-  renderRunCount,
-  computeDiagnosticModel
-} from './ui/overview.mjs';
-import {
-  renderTraces,
-  renderTracesInspector
-} from './ui/traces.mjs';
-import { renderEvals } from './ui/evals.mjs';
-import {
-  renderConnect,
-  renderSdkPanel,
-  renderCollectorPanel,
-  renderDryRunOutput,
-  renderAuditEntries,
-  DRY_RUN_DEFAULT_TEXT
-} from './ui/connect.mjs';
-import { esc, escAttr, el, clear } from './ui/dom.mjs';
-import { icon } from './ui/icons.mjs';
-import { formatClock, fmtBytes, fmtNum } from './ui/format.mjs';
+const ALLOWED_META_KEYS = new Set([
+  'span_id',
+  'trace_id',
+  'host',
+  'model',
+  'tool_name',
+  'duration_ms',
+  'tokens_in',
+  'tokens_out',
+  'status',
+  'error_code'
+]);
 
-const STORAGE_KEYS = { theme: 'gw:theme', currency: 'gw:currency', muted: 'gw:mutedDiagnostics' };
-
-const dataSource = createStaticSource(DATASET);
+const SENSITIVE_CONTENT_KEYS = new Set([
+  'prompt',
+  'source_code',
+  'tool_output',
+  'gen_ai.prompt',
+  'gen_ai.completion',
+  'system_instructions',
+  'completion'
+]);
 
 const state = {
+  view: 'traces',
   projectId: 'code-copilot',
-  view: 'overview',
-  range: 'today',
-  currency: 'CNY',
   theme: 'light',
-  runFilters: { status: 'all', host: 'all', model: 'all', query: '' },
-  mutedDiagIds: new Set(),
-  selectedRunId: null,
-  selectedSpanId: null,
-  highlightSpanId: null,
-  locateMissingSpanId: null,
-  rawTraceView: false,
-  inspectorTab: 'summary',
-  sdkTab: 'claude',
-  dryRunText: DRY_RUN_DEFAULT_TEXT,
-  collectorPaused: false,
-  demoEmpty: false,
-  evalRunResults: {},
-  extraEvalCases: {},
-  auditEntries: [],
-  governanceOpen: false,
-  imeComposing: false,
-  projectList: []
+  searchQuery: '',
+  statusFilter: 'all',
+  clusterFilter: null,
+  drawerOpen: true,
+  drawerMaximized: false,
+  selectedRunId: 'run_pay_lock_01',
+  selectedSpanId: 'sp_07',
+  spanMode: 'tree', // 'tree' | 'waterfall'
+  spanSearch: '',
+  inspectorTab: 'summary', // 'summary' | 'privacy' | 'raw'
+  replayPlaying: false,
+  replaySpeed: 2,
+  replayProgress: 1, // 0..1
+  replayRafId: null,
+  replayLastTs: 0,
+  liveCounter: 0,
+  freshRunId: null,
+  selectedEvalCaseId: 'case_01',
+  evalRunning: false,
+  evalProgressMap: {},
+  sdkTab: 'cli'
 };
 
-let commandItems = [];
+const $ = (id) => document.getElementById(id);
 
-function $(id) {
-  return document.getElementById(id);
+function getProject() {
+  return PROJECTS[state.projectId];
 }
 
-function storageGet(key) {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function storageSet(key, value) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    return false;
-  }
-  return true;
-}
-
-function loadPersistedState() {
-  const theme = storageGet(STORAGE_KEYS.theme);
-  if (theme === 'dark' || theme === 'light') state.theme = theme;
-  const currency = storageGet(STORAGE_KEYS.currency);
-  if (currency === 'USD' || currency === 'CNY') state.currency = currency;
-  const mutedRaw = storageGet(STORAGE_KEYS.muted);
-  if (mutedRaw) {
-    try {
-      const parsed = JSON.parse(mutedRaw);
-      if (Array.isArray(parsed)) {
-        state.mutedDiagIds = new Set(parsed.filter((item) => typeof item === 'string').slice(0, 200));
-      }
-    } catch {
-      state.mutedDiagIds = new Set();
-    }
-  }
-}
-
-function persistMuted() {
-  storageSet(STORAGE_KEYS.muted, JSON.stringify(Array.from(state.mutedDiagIds)));
-}
-
-function getProject(projectId = state.projectId) {
-  return DATASET.projects.find((project) => project.id === projectId) || DATASET.projects[0];
-}
-
-function hideToast() {
-  clearTimeout(window.__gwToastTimer);
-  const node = $('toast');
-  if (!node) return;
-  node.classList.add('hidden');
-  node.textContent = '';
-}
-
-function toast(message) {
-  const node = $('toast');
-  if (!node) return;
-  node.textContent = message;
-  node.classList.remove('hidden');
-  clearTimeout(window.__gwToastTimer);
-  window.__gwToastTimer = setTimeout(() => node.classList.add('hidden'), 2600);
-}
-
-/* ==================== Shell sync ==================== */
-function syncShell() {
-  const project = getProject();
-  document.documentElement.setAttribute('data-theme', state.theme);
-  const currencyLabel = $('currencyLabel');
-  if (currencyLabel) currencyLabel.textContent = state.currency === 'USD' ? '$ USD' : '¥ CNY';
-  const themeLabel = $('themeLabel');
-  if (themeLabel) themeLabel.textContent = state.theme === 'light' ? '浅色' : '暗夜';
-  const projectSelect = $('projectSelect');
-  if (projectSelect) projectSelect.value = state.projectId;
-  const topProject = $('topbarProject');
-  if (topProject) topProject.textContent = project.name;
-  const demoBtn = $('demoEmptyBtn');
-  if (demoBtn) demoBtn.setAttribute('aria-pressed', state.demoEmpty ? 'true' : 'false');
-  document.querySelectorAll('.nav-item').forEach((item) => {
-    const active = item.dataset.view === state.view;
-    item.classList.toggle('is-active', active);
-    if (active) item.setAttribute('aria-current', 'page');
-    else item.removeAttribute('aria-current');
+function getFilteredRuns() {
+  const proj = getProject();
+  const q = state.searchQuery.trim().toLowerCase();
+  return proj.runs.filter((run) => {
+    if (state.statusFilter === 'issue' && run.status === 'ok') return false;
+    if (state.statusFilter === 'ok' && run.status !== 'ok') return false;
+    if (state.clusterFilter && run.clusterId !== state.clusterFilter) return false;
+    if (!q) return true;
+    const hay = `${run.title} ${run.host} ${run.model} ${run.issueTag} ${run.traceShortId} ${run.protocol}`.toLowerCase();
+    return hay.includes(q);
   });
-  let activeDiagCount = 0;
-  if (!state.demoEmpty) {
-    activeDiagCount = computeDiagnosticModel(project, state).activeEntries.length;
-  }
-  const pill = $('navDiagCount');
-  if (pill) {
-    pill.textContent = String(activeDiagCount);
-    pill.classList.toggle('is-zero', activeDiagCount === 0);
-  }
 }
 
-/* ==================== Render ==================== */
-function render({ keepScroll = false } = {}) {
-  const project = getProject();
-  syncShell();
-  const main = $('mainView');
-  if (!main) return;
-  let html = '';
-  if (state.view === 'overview') html = renderOverview({ project, state, projects: state.projectList });
-  else if (state.view === 'traces') html = renderTraces({ project, state, projects: state.projectList });
-  else if (state.view === 'evals') html = renderEvals({ project, state });
-  else if (state.view === 'connect') html = renderConnect({ project, state });
-  main.innerHTML = html;
-  bindDynamicControls();
-  if (!keepScroll) window.scrollTo(0, 0);
+function getSelectedRun() {
+  const proj = getProject();
+  return proj.runs.find((r) => r.id === state.selectedRunId) || proj.runs[0] || null;
 }
 
-function bindDynamicControls() {
-  // 动态控件均通过 document 级事件委托处理；无需逐节点绑定。
+function getDefaultSpanForRun(run) {
+  if (!run || !run.spans.length) return null;
+  return run.spans.find((s) => s.isEvidence) || run.spans.find((s) => s.status !== 'ok') || run.spans[0];
 }
 
-function updateRunListPartial() {
-  const project = getProject();
-  const list = $('runsList');
-  if (list) list.innerHTML = renderRunRows({ project, state });
-  const count = $('runsCount');
-  if (count) count.textContent = renderRunCount({ project, state });
-  syncFilterControls();
+function getSelectedSpan(run) {
+  if (!run) return null;
+  return run.spans.find((s) => s.id === state.selectedSpanId) || getDefaultSpanForRun(run);
 }
 
-function syncFilterControls() {
-  const filters = state.runFilters;
-  document.querySelectorAll('[data-action="set-status"]').forEach((btn) => {
-    const active = btn.dataset.status === (filters.status || 'all');
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  });
-  const hostSelect = $('hostFilter');
-  if (hostSelect && hostSelect.value !== (filters.host || 'all')) hostSelect.value = filters.host || 'all';
-  const modelSelect = $('modelFilter');
-  if (modelSelect && modelSelect.value !== (filters.model || 'all')) modelSelect.value = filters.model || 'all';
-  const input = $('runSearchInput');
-  if (input && document.activeElement !== input && input.value !== (filters.query || '')) input.value = filters.query || '';
-  const clearBtn = $('clearFiltersBtn');
-  if (clearBtn) {
-    const active = (filters.status && filters.status !== 'all') || (filters.host && filters.host !== 'all') || (filters.model && filters.model !== 'all') || Boolean(filters.query);
-    clearBtn.classList.toggle('hidden', !active);
-  }
+function fmtMs(ms) {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${Math.round(ms)}ms`;
 }
 
-function setView(view, { scroll = true } = {}) {
-  if (!['overview', 'traces', 'evals', 'connect'].includes(view)) return;
-  state.view = view;
-  hideToast();
-  closeDrawer();
-  if (view === 'traces') {
-    const project = getProject();
-    if (!state.selectedRunId || !project.runs.some((run) => run.id === state.selectedRunId)) {
-      state.selectedRunId = project.runs[0] ? project.runs[0].id : null;
-      state.selectedSpanId = null;
-      state.highlightSpanId = null;
-    }
-    state.locateMissingSpanId = null;
-    state.rawTraceView = false;
-  }
-  render({ keepScroll: !scroll });
+function fmtTokens(n) {
+  if (!n) return '0';
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
 }
 
-/* ==================== Traces partial updates ==================== */
-function selectSpan(spanId, options = {}) {
-  if (!spanId) return;
-  const project = getProject();
-  const main = $('mainView');
-  state.selectedSpanId = spanId;
-  state.highlightSpanId = spanId;
-  state.locateMissingSpanId = null;
-  state.rawTraceView = false;
-  // 整体重渲染调用树/诊断与证据导航/详情，保证三者同步且只有当前项标为「已定位」。
-  if (main) main.innerHTML = renderTraces({ project, state, projects: state.projectList });
-  if (options.focusControl) {
-    main?.querySelector(`.${options.focusControl}[data-span-id="${CSS.escape(spanId)}"]`)?.focus({ preventScroll: true });
-  } else if (options.focusRow) {
-    const selectedRow = document.querySelector('.trace-row.is-selected');
-    if (selectedRow) selectedRow.focus({ preventScroll: false });
-  }
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-function jumpToEvidence(runId, spanId) {
-  const project = getProject();
-  const run = project.runs.find((item) => item.id === runId);
-  if (!run) {
-    toast('未找到对应运行记录');
-    return;
-  }
-  const hasSpan = Boolean(spanId) && ((run.spans || []).some((span) => span && span.id === spanId) || String(spanId).startsWith('gap:'));
-  state.selectedRunId = run.id;
-  state.inspectorTab = 'summary';
-  state.view = 'traces';
-  state.rawTraceView = false;
-  hideToast();
-  closeDrawer();
-  if (hasSpan) {
-    state.selectedSpanId = spanId;
-    state.highlightSpanId = spanId;
-    state.locateMissingSpanId = null;
-    render();
-    const selectedRow = document.querySelector('.trace-row.is-selected');
-    if (selectedRow) selectedRow.focus({ preventScroll: true });
-  } else {
-    // 证据缺失：明确提示并允许查看原轨迹，绝不回退选中或标记其他步骤。
-    state.selectedSpanId = null;
-    state.highlightSpanId = null;
-    state.locateMissingSpanId = spanId || '';
-    render();
-    const alert = document.querySelector('[data-testid="missing-evidence-alert"]');
-    if (alert) {
-      alert.setAttribute('tabindex', '-1');
-      alert.focus({ preventScroll: true });
-    }
-  }
+function showToast(msg) {
+  const region = $('toastRegion');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  region.appendChild(el);
+  window.setTimeout(() => {
+    el.remove();
+  }, 2600);
 }
 
-function openRun(runId) {
-  const project = getProject();
-  const run = project.runs.find((item) => item.id === runId);
-  if (!run) return;
-  state.selectedRunId = run.id;
-  state.selectedSpanId = null;
-  state.highlightSpanId = null;
-  state.locateMissingSpanId = null;
-  state.rawTraceView = false;
-  state.inspectorTab = 'summary';
-  state.view = 'traces';
-  hideToast();
-  closeDrawer();
-  render();
-}
-
-/* ==================== Modal (controlled DOM) ==================== */
-function openModal(node) {
-  const backdrop = $('modalBackdrop');
-  const body = $('modalBody');
-  if (!backdrop || !body) return;
-  clear(body);
-  body.appendChild(node);
-  backdrop.classList.remove('hidden');
-  const focusable = body.querySelector('button:not([disabled]), input:not([disabled]), select, [tabindex="0"]');
-  if (focusable) focusable.focus();
-}
-
-function closeModal() {
-  const backdrop = $('modalBackdrop');
-  const body = $('modalBody');
-  if (backdrop) backdrop.classList.add('hidden');
-  if (body) clear(body);
-}
-
-function modalHeader(title, desc) {
-  return el('div', { class: 'modal-head' }, [
-    el('div', {}, [
-      el('h2', { class: 'modal-title', id: 'modalTitle', text: title }),
-      desc ? el('p', { class: 'modal-desc', text: desc }) : null
-    ]),
-    el('button', { class: 'icon-btn modal-close', type: 'button', 'aria-label': '关闭弹窗', on: { click: closeModal } }, '×')
-  ]);
-}
-
-function sectionBox(title, items, tone) {
-  const cls = tone ? `modal-section is-${tone}` : 'modal-section';
-  return el('div', { class: cls }, [
-    title ? el('div', { class: 'modal-section-title', text: title }) : null,
-    el('ul', { class: 'modal-list' }, items.map((item) => el('li', { text: item })))
-  ]);
-}
-
-function buildEvalBoundaryModal({ title, cases }) {
-  const wrap = el('div', { class: 'modal-stack' });
-  wrap.appendChild(
-    modalHeader(
-      title,
-      '回归任务将派发至独立受限容器 Worker 执行；当前为静态前端演示模式，确认后仅展示 simulated（模拟演示态），不代表真实执行结果。'
-    )
-  );
-  wrap.appendChild(
-    sectionBox('受限容器边界（零 DB 凭证）', [
-      'Worker 不持有服务端 PostgreSQL 凭证，仅领取短生命周期单任务 Token 与脱敏夹具。',
-      '非特权用户运行 · 只读根文件系统 · 不挂载宿主机敏感目录。',
-      '严格 CPU / 内存 / 进程数（64）/ 超时配额与超时进程树清理；受限容器提供强隔离执行边界，不等同于硬件级物理隔离。'
-    ])
-  );
-  const networkItems = [];
-  const hasOffline = cases.some((item) => (item.networkMode || 'strict_offline') === 'strict_offline');
-  const hasEgress = cases.some((item) => item.networkMode === 'egress_allowlist');
-  if (hasOffline) networkItems.push('纯断网确定性执行：无公网默认路由，Worker 无直连外部网络能力。');
-  if (hasEgress) networkItems.push('独立 Egress Proxy：默认全拒，仅放行管理员配置的内网模型网关白名单并记录全量出口审计日志。');
-  wrap.appendChild(sectionBox('网络策略', networkItems, hasEgress && !hasOffline ? 'is-warn' : undefined));
-  wrap.appendChild(
-    sectionBox(
-      '验证用例与资源配额',
-      cases.map((item) => {
-        const quotas = item.quotas || { timeoutSec: 60, memoryMb: 512, cpuCores: 1, pidsMax: 64 };
-        const mode = item.networkMode === 'egress_allowlist' ? '独立 Egress Proxy 白名单' : '纯断网确定性执行';
-        return `${item.title} · ${mode} · 超时 ${quotas.timeoutSec}s / 内存 ${quotas.memoryMb}MB / CPU ${quotas.cpuCores} 核 / 进程 ${quotas.pidsMax}`;
-      })
-    )
-  );
-  const confirmBtn = el('button', { class: 'btn btn-primary', type: 'button', disabled: true, text: '确认并运行（模拟）' });
-  const checkbox = el('input', { type: 'checkbox', id: 'evalBoundaryConfirm' });
-  checkbox.addEventListener('change', () => {
-    confirmBtn.disabled = !checkbox.checked;
-  });
-  wrap.appendChild(
-    el('label', { class: 'check-row', for: 'evalBoundaryConfirm' }, [checkbox, el('span', { text: '我已确认上述受限容器边界、网络策略与资源配额（静态演示模式仅模拟流程）' })])
-  );
-  wrap.appendChild(
-    el('div', { class: 'modal-actions' }, [
-      el('button', { class: 'btn', type: 'button', text: '取消', on: { click: closeModal } }),
-      confirmBtn
-    ])
-  );
-  confirmBtn.addEventListener('click', () => {
-    closeModal();
-    startSimulatedEval(cases.map((item) => item.id));
-  });
-  return wrap;
-}
-
-function startSimulatedEval(caseIds) {
-  for (const caseId of caseIds) {
-    state.evalRunResults[caseId] = { status: 'running', startedAt: Date.now() };
-  }
-  if (state.view === 'evals') render({ keepScroll: true });
-  setTimeout(() => {
-    for (const caseId of caseIds) {
-      state.evalRunResults[caseId] = { status: 'simulated', simulated: true, finishedAt: Date.now() };
-    }
-    if (state.view === 'evals') render({ keepScroll: true });
-    toast(`模拟运行完成（simulated）：${caseIds.length} 条用例，静态演示模式未执行真实容器`);
-  }, 650);
-}
-
-function openEvalConfirmModal(cases) {
-  if (!cases || cases.length === 0) return;
-  const single = cases.length === 1;
-  const title = single ? '确认安全执行边界并启动回归验证' : `确认安全执行边界并启动全量回归（${cases.length} 条用例）`;
-  openModal(buildEvalBoundaryModal({ title, cases }));
-}
-
-function suggestedAssertions(diag) {
-  const observed = diag.observed || {};
-  if (diag.ruleId === 'REPEAT_FAILURE_LOOP') {
-    return [`同一工具连续失败次数 < ${diag.threshold}`, `工具 ${observed.toolName} 报错类别不再连续出现`];
-  }
-  if (diag.ruleId === 'SLOW_BOTTLENECK') {
-    return [`单步耗时 <= ${diag.threshold}ms`, '端到端耗时不超过历史基线 + 10%'];
-  }
-  if (diag.ruleId === 'LARGE_PAYLOAD') {
-    return [`单步返回体 < ${fmtBytes(diag.threshold)}`, '全链路总 Token 不超过历史基线 + 10%'];
-  }
-  if (diag.ruleId === 'TRACE_INCOMPLETE') {
-    return ['所有子 Span 的 parent_span_id 均可在本批次中找到', '子 Span 开始时间不早于父 Span', '父子引用无环'];
-  }
-  return ['回归断言：无重复失败循环', '端到端耗时与 Token 不超过基线'];
-}
-
-function openDraftEvalModal(entry) {
-  const diag = entry.diag;
-  const assertions = suggestedAssertions(diag);
-  const wrap = el('div', { class: 'modal-stack' });
-  wrap.appendChild(
-    modalHeader(
-      '转为回归测试用例（simulated 草稿）',
-      '将为该诊断生成结构化回归用例骨架，并绑定受影响运行与证据 Span；静态演示模式下仅生成草稿，不执行真实容器。'
-    )
-  );
-  wrap.appendChild(
-    sectionBox('用例骨架', [
-      `用例标题：防复发：${diag.title}`,
-      `关联运行：${entry.run.title}`,
-      `证据 Span：${diag.spanIds.join('、') || '无'}`,
-      `执行边界：零 DB 凭证受限容器 · 纯断网确定性执行 · 超时 60s / 内存 512MB / CPU 1 核`
-    ])
-  );
-  wrap.appendChild(sectionBox('建议断言', assertions));
-  const confirmBtn = el('button', { class: 'btn btn-primary', type: 'button', disabled: true, text: '确认生成草稿并查看' });
-  const checkbox = el('input', { type: 'checkbox', id: 'draftConfirm' });
-  checkbox.addEventListener('change', () => {
-    confirmBtn.disabled = !checkbox.checked;
-  });
-  wrap.appendChild(el('label', { class: 'check-row', for: 'draftConfirm' }, [checkbox, el('span', { text: '我已确认上述用例骨架与受限容器执行边界（仅生成 simulated 草稿）' })]));
-  wrap.appendChild(
-    el('div', { class: 'modal-actions' }, [
-      el('button', { class: 'btn', type: 'button', text: '取消', on: { click: closeModal } }),
-      confirmBtn
-    ])
-  );
-  confirmBtn.addEventListener('click', () => {
-    closeModal();
-    createDraftEvalCase(entry, assertions);
-  });
-  openModal(wrap);
-}
-
-function createDraftEvalCase(entry, assertions) {
-  const project = getProject();
-  const id = `case_draft_${Date.now().toString(36)}`;
-  const draft = {
-    id,
-    title: `防复发：${entry.diag.title}`,
-    runId: entry.run.id,
-    networkMode: 'strict_offline',
-    quotas: { timeoutSec: 60, memoryMb: 512, cpuCores: 1, pidsMax: 64 },
-    baseline: { ref: '待采集基线', passRate: null, durationSamplesMs: [], tokenSamples: [] },
-    candidate: { ref: '候选草稿（未运行）', passRate: null, durationSamplesMs: [], tokenSamples: [] },
-    assertions: assertions.map((name, index) => ({
-      id: `as_draft_${index}`,
-      name,
-      passed: null,
-      evidence: '待运行验证（simulated 草稿用例）',
-      runId: entry.run.id,
-      spanId: entry.diag.spanIds[0] || null
-    })),
-    source: 'from-diagnostic',
-    simulated: true
-  };
-  if (!state.extraEvalCases[project.id]) state.extraEvalCases[project.id] = [];
-  state.extraEvalCases[project.id].unshift(draft);
-  state.evalRunResults[id] = { status: 'simulated', simulated: true, finishedAt: Date.now() };
-  state.view = 'evals';
-  render();
-  toast('已生成 simulated 回归草稿用例（静态演示，未执行真实容器）');
-}
-
-function openCleanupModal() {
-  const project = getProject();
-  const retention = project.policies?.retention || {};
-  const partitions = retention.partitions || [];
-  const expired = partitions.filter((part) => part.status === 'expired');
-  const totalMb = expired.reduce((sum, part) => sum + (Number(part.sizeMb) || 0), 0);
-  const totalRows = expired.reduce((sum, part) => sum + (Number(part.rows) || 0), 0);
-
-  const wrap = el('div', { class: 'modal-stack' });
-  wrap.appendChild(
-    modalHeader(
-      '受控人工清理确认（Org Admin）',
-      '仅 Org Admin 可执行；提交前请核对影响范围并完成二次确认。提交后将自动写入高优先级审计日志（当前为前端模拟记录）。'
-    )
-  );
-  wrap.appendChild(
-    sectionBox(
-      '影响预览',
-      expired.length > 0
-        ? expired.map((part) => `分区 ${part.name} · ${part.sizeMb} MB · ${fmtNum(part.rows)} 行 · 到期日 ${part.expiresAt}`)
-        : ['当前没有已过期分区需要清理。'],
-      expired.length > 0 ? 'is-danger' : undefined
-    )
-  );
-  wrap.appendChild(
-    sectionBox(
-      '锁影响与销毁边界',
-      [
-        '分区解绑与分批清理期间可能产生短暂锁等待，不承诺零锁表；真实锁等待影响以阶段 4/5 压测实测为准。',
-        `本次预计影响 ${expired.length} 个过期分区（合计 ${totalMb} MB / ${fmtNum(totalRows)} 行）；不会触碰活跃或保留期内分区。`
-      ],
-      'is-warn'
-    )
-  );
-  const canRun = expired.length > 0;
-  const confirmBtn = el('button', { class: 'btn btn-primary', type: 'button', disabled: true, text: '确认提交受控清理' });
-  const checkbox = el('input', { type: 'checkbox', id: 'cleanupConfirmCheck', disabled: !canRun });
-  const phraseInput = el('input', {
-    class: 'modal-input',
-    type: 'text',
-    id: 'cleanupPhraseInput',
-    placeholder: '输入确认短语 CLEANUP',
-    autocomplete: 'off',
-    disabled: !canRun
-  });
-  const syncDisabled = () => {
-    const ok = canRun && checkbox.checked && phraseInput.value.trim().toUpperCase() === 'CLEANUP';
-    confirmBtn.disabled = !ok;
-  };
-  checkbox.addEventListener('change', syncDisabled);
-  phraseInput.addEventListener('input', syncDisabled);
-  wrap.appendChild(el('label', { class: 'check-row', for: 'cleanupConfirmCheck' }, [checkbox, el('span', { text: '我已确认影响范围与可能的锁等待风险，并知晓该操作会写入审计日志' })]));
-  wrap.appendChild(
-    el('div', { class: 'modal-field' }, [
-      el('label', { for: 'cleanupPhraseInput', text: '二次确认：请输入确认短语 CLEANUP' }),
-      phraseInput
-    ])
-  );
-  wrap.appendChild(
-    el('div', { class: 'modal-actions' }, [
-      el('button', { class: 'btn', type: 'button', text: '取消', on: { click: closeModal } }),
-      confirmBtn
-    ])
-  );
-  confirmBtn.addEventListener('click', () => {
-    closeModal();
-    const names = expired.map((part) => part.name).join(', ');
-    state.auditEntries.unshift({
-      at: formatClock(Date.now()),
-      role: 'Org Admin',
-      action: 'RETENTION_CLEANUP_REQUEST',
-      detail: `影响 ${expired.length} 个过期分区（${names}，${totalMb} MB / ${fmtNum(totalRows)} 行）；二次确认短语与风险勾选已通过`,
-      mode: 'recorded · simulated'
-    });
-    const auditList = $('auditList');
-    if (auditList) auditList.innerHTML = renderAuditEntries(state);
-    toast('已写入模拟审计日志：RETENTION_CLEANUP_REQUEST（未执行真实删除）');
-  });
-  openModal(wrap);
-}
-
-/* ==================== Drawer / Command palette ==================== */
-function openDrawer() {
-  const sidebar = $('sidebar');
-  const scrim = $('drawerScrim');
-  const btn = $('mobileMenuBtn');
-  if (sidebar) sidebar.classList.add('is-open');
-  if (scrim) scrim.classList.remove('hidden');
-  if (btn) btn.setAttribute('aria-expanded', 'true');
-}
-
-function closeDrawer() {
-  const sidebar = $('sidebar');
-  const scrim = $('drawerScrim');
-  const btn = $('mobileMenuBtn');
-  if (sidebar) sidebar.classList.remove('is-open');
-  if (scrim) scrim.classList.add('hidden');
-  if (btn) btn.setAttribute('aria-expanded', 'false');
-}
-
-function buildCommands() {
-  const project = getProject();
-  const projectCommands = DATASET.projects.map((item) => ({
-    label: `切换项目：${item.name} · ${item.owner}`,
-    tag: '项目',
-    run: () => switchProject(item.id)
-  }));
-  const navCommands = [
-    ['overview', '前往：总览与诊断收件箱'],
-    ['traces', '前往：轨迹调试器'],
-    ['evals', '前往：回归验证中心'],
-    ['connect', '前往：接入与治理']
-  ].map(([view, label]) => ({
-    label,
-    tag: '页面',
-    run: () => setView(view)
-  }));
-  const runCommands = (project.runs || []).map((run) => ({
-    label: `打开运行：${run.title}`,
-    tag: run.host,
-    run: () => openRun(run.id)
-  }));
-  const actionCommands = [
-    {
-      label: `切换主题（当前：${state.theme === 'light' ? '浅色' : '暗夜'}）`,
-      tag: '外观',
-      run: () => toggleTheme()
-    },
-    {
-      label: `切换币种（当前：${state.currency}）`,
-      tag: '外观',
-      run: () => toggleCurrency()
-    },
-    {
-      label: state.demoEmpty ? '退出演示空态，恢复合成样例' : '进入演示空态（首次上手）',
-      tag: '演示',
-      run: () => toggleDemoEmpty()
-    }
-  ];
-  return [...navCommands, ...projectCommands, ...runCommands, ...actionCommands];
-}
-
-function openCmd() {
-  const backdrop = $('cmdBackdrop');
-  const input = $('cmdInput');
-  if (!backdrop) return;
-  backdrop.classList.remove('hidden');
-  if (input) {
-    input.value = '';
-    input.focus();
-  }
-  renderCmdList('');
-}
-
-function closeCmd() {
-  const backdrop = $('cmdBackdrop');
-  if (backdrop) backdrop.classList.add('hidden');
-}
-
-function renderCmdList(query) {
-  const q = String(query || '').trim().toLowerCase();
-  const all = buildCommands();
-  commandItems = all.filter((item) => !q || item.label.toLowerCase().includes(q) || item.tag.toLowerCase().includes(q));
-  const box = $('cmdList');
-  if (!box) return;
-  if (commandItems.length === 0) {
-    box.innerHTML = `<div class="cmdk-empty">没有匹配的命令，试试输入页面名或任务关键词</div>`;
-    return;
-  }
-  box.innerHTML = commandItems
-    .map(
-      (item, index) =>
-        `<button class="cmdk-item" type="button" role="option" data-action="cmd-run" data-cmd-index="${index}"><span>${esc(item.label)}</span><span class="cmdk-item-tag">${esc(item.tag)}</span></button>`
-    )
+/* ---------- Project & Navigation ---------- */
+function renderProjectSelect() {
+  const sel = $('projectSelect');
+  sel.innerHTML = Object.values(PROJECTS)
+    .map((p) => `<option value="${p.id}" ${p.id === state.projectId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`)
     .join('');
 }
 
-function runCommand(index) {
-  const item = commandItems[index];
-  closeCmd();
-  if (item && typeof item.run === 'function') item.run();
-}
+function setView(viewName) {
+  state.view = viewName;
+  stopReplay();
+  const labels = { traces: '追踪与排障', evals: '回归评测', ingest: '接入与脱敏' };
+  $('currentViewLabel').textContent = labels[viewName] || '';
 
-/* ==================== Actions ==================== */
-function toggleTheme() {
-  state.theme = state.theme === 'light' ? 'dark' : 'light';
-  storageSet(STORAGE_KEYS.theme, state.theme);
-  syncShell();
-}
+  document.querySelectorAll('.rail-btn[data-view]').forEach((btn) => {
+    const active = btn.dataset.view === viewName;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
 
-function toggleCurrency() {
-  state.currency = state.currency === 'CNY' ? 'USD' : 'CNY';
-  storageSet(STORAGE_KEYS.currency, state.currency);
-  render({ keepScroll: true });
-}
+  ['traces', 'evals', 'ingest'].forEach((v) => {
+    const panel = $(`view-${v}`);
+    panel.hidden = v !== viewName;
+    panel.classList.toggle('is-active', v === viewName);
+  });
 
-function toggleDemoEmpty() {
-  state.demoEmpty = !state.demoEmpty;
-  if (state.demoEmpty) state.view = 'overview';
-  render();
-  toast(state.demoEmpty ? '已进入演示空态（首次上手）' : '已恢复脱敏合成样例');
+  if (viewName === 'traces') renderTracesView();
+  if (viewName === 'evals') renderEvalsView();
+  if (viewName === 'ingest') renderIngestView();
 }
 
 function switchProject(projectId) {
-  if (!DATASET.projects.some((project) => project.id === projectId)) return;
   state.projectId = projectId;
-  state.runFilters = { status: 'all', host: 'all', model: 'all', query: '' };
-  state.selectedRunId = null;
-  state.selectedSpanId = null;
-  state.highlightSpanId = null;
-  state.locateMissingSpanId = null;
-  state.rawTraceView = false;
-  state.demoEmpty = false;
-  hideToast();
-  render();
+  state.clusterFilter = null;
+  state.statusFilter = 'all';
+  state.searchQuery = '';
+  $('searchInput').value = '';
+  const proj = getProject();
+  const firstRun = proj.runs[0];
+  state.selectedRunId = firstRun ? firstRun.id : null;
+  const defSpan = getDefaultSpanForRun(firstRun);
+  state.selectedSpanId = defSpan ? defSpan.id : null;
+  state.selectedEvalCaseId = proj.evals.cases[0]?.id || null;
+  stopReplay();
+  state.replayProgress = 1;
+  renderAll();
 }
 
-function copyText(text) {
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      return navigator.clipboard.writeText(text);
-    }
-    return Promise.reject(new Error('clipboard unavailable'));
-  } catch (error) {
-    return Promise.reject(error);
+/* ---------- VIEW 1: TRACES MASTER-DETAIL ---------- */
+function syncDrawerLayoutClasses() {
+  const wb = $('tracesWorkbench');
+  const isMobile = window.matchMedia('(max-width: 820px)').matches;
+  wb.classList.toggle('is-drawer-open', state.drawerOpen);
+  wb.classList.toggle('is-drawer-maximized', !isMobile && state.drawerOpen && state.drawerMaximized);
+}
+
+function renderClusterStrip() {
+  const proj = getProject();
+  const container = $('clusterStrip');
+  const pills = [
+    `<button class="cluster-chip ${state.clusterFilter === null ? 'is-active' : ''}" data-cluster="" type="button">全部聚簇 <span class="cluster-count">${proj.runs.length}</span></button>`
+  ];
+
+  proj.clusters.forEach((clu) => {
+    const dotClass = clu.severity === 'danger' ? 'dot-error' : 'dot-warn';
+    const active = state.clusterFilter === clu.id ? 'is-active' : '';
+    pills.push(
+      `<button class="cluster-chip ${active}" data-cluster="${clu.id}" type="button" title="${escapeHtml(clu.title)}">
+        <span class="status-dot ${dotClass}"></span>
+        <span>${escapeHtml(clu.shortLabel)}</span>
+        <span class="cluster-count">${clu.affectedRuns}次</span>
+      </button>`
+    );
+  });
+
+  container.innerHTML = pills.join('');
+}
+
+function renderTracesTable() {
+  const runs = getFilteredRuns();
+  const tbody = $('tracesTableBody');
+
+  if (!runs.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">当前筛选条件下没有匹配的追踪记录。</td></tr>`;
+    $('traceCountText').textContent = '共 0 条匹配记录';
+    return;
+  }
+
+  tbody.innerHTML = runs
+    .map((run) => {
+      const selected = run.id === state.selectedRunId && state.drawerOpen ? 'is-selected' : '';
+      const fresh = run.id === state.freshRunId ? 'is-fresh' : '';
+      const dotClass = run.status === 'error' ? 'dot-error' : run.status === 'warn' ? 'dot-warn' : 'dot-ok';
+      const diagBadgeClass =
+        run.status === 'error' ? 'badge-danger' : run.status === 'warn' ? 'badge-warn' : 'badge-ok';
+
+      return `<tr class="trace-row ${selected} ${fresh}" data-run-id="${run.id}">
+        <td>
+          <div class="trace-cell-main">
+            <div class="trace-cell-title">
+              <span class="status-dot ${dotClass}" aria-hidden="true"></span>
+              <span>${escapeHtml(run.title)}</span>
+            </div>
+            <div class="trace-cell-meta">
+              <span class="host-tag">${escapeHtml(run.host)}</span>
+              <span class="trace-model-name">${escapeHtml(run.model)}</span>
+              ${run.hasUnparsedMeta ? '<span class="badge badge-teal">已脱敏</span>' : ''}
+            </div>
+          </div>
+        </td>
+        <td><span class="badge ${diagBadgeClass}">${escapeHtml(run.issueTag)}</span></td>
+        <td class="col-num">${fmtMs(run.durationMs)}</td>
+        <td class="col-num col-hide-narrow">${fmtTokens(run.tokens)}</td>
+        <td class="col-num col-hide-narrow">¥${run.costCny.toFixed(2)}</td>
+        <td class="col-time col-hide-narrow">${escapeHtml(run.relativeTime)}</td>
+      </tr>`;
+    })
+    .join('');
+
+  $('traceCountText').textContent = `显示 ${runs.length} / ${getProject().runs.length} 条合成追踪`;
+}
+
+function renderTraceDrawer() {
+  syncDrawerLayoutClasses();
+  if (!state.drawerOpen) return;
+
+  const run = getSelectedRun();
+  if (!run) return;
+  const span = getSelectedSpan(run);
+  if (span) state.selectedSpanId = span.id;
+
+  $('drawerTitle').textContent = run.title;
+  $('drawerTraceId').textContent = run.traceShortId;
+
+  const proj = getProject();
+  const alreadyInEval = proj.evals.cases.some((c) => c.sourceRunId === run.id);
+  const addBtn = $('addEvalBtn');
+  addBtn.textContent = alreadyInEval ? '已在回归集中' : '+ 加入回归集';
+  addBtn.disabled = false;
+
+  // Compact Arize Phoenix style summary strip
+  const durRatio = run.baselineCompare
+    ? Math.round(((run.durationMs - run.baselineCompare.avgDurationMs) / run.baselineCompare.avgDurationMs) * 100)
+    : 0;
+  const durDeltaHtml =
+    durRatio > 15
+      ? `<span class="s-delta is-bad">+${durRatio}% 基线</span>`
+      : durRatio < -10
+      ? `<span class="s-delta is-good">${durRatio}% 基线</span>`
+      : `<span class="s-delta">贴近基线</span>`;
+
+  const statusText = run.status === 'error' ? '异常中断' : run.status === 'warn' ? '存在瓶颈' : '正常完成';
+  const statusDot = run.status === 'error' ? 'dot-error' : run.status === 'warn' ? 'dot-warn' : 'dot-ok';
+
+  $('drawerSummaryBar').innerHTML = `
+    <div class="summary-metrics">
+      <div class="s-metric">
+        <span class="s-label">状态</span>
+        <span class="s-val"><span class="status-dot ${statusDot}"></span>${statusText}</span>
+      </div>
+      <div class="s-metric">
+        <span class="s-label">总耗时</span>
+        <span class="s-val">${fmtMs(run.durationMs)} ${durDeltaHtml}</span>
+      </div>
+      <div class="s-metric">
+        <span class="s-label">Token</span>
+        <span class="s-val">${run.tokens.toLocaleString()}</span>
+      </div>
+      <div class="s-metric">
+        <span class="s-label">估算费用</span>
+        <span class="s-val">¥${run.costCny.toFixed(2)}</span>
+      </div>
+      <div class="s-metric">
+        <span class="s-label">接入协议</span>
+        <span class="s-val mono" style="font-weight:500;font-size:11.5px;">${escapeHtml(run.protocol)}</span>
+      </div>
+    </div>
+    <div class="summary-evals">
+      ${(run.evalBadges || [])
+        .map(
+          (b) =>
+            `<span class="badge ${b.pass ? 'badge-ok' : 'badge-danger'}">${escapeHtml(b.name)} ${escapeHtml(b.score)}</span>`
+        )
+        .join('')}
+    </div>
+  `;
+
+  // Sync segmented buttons & replay controls
+  document.querySelectorAll('.seg-btn[data-span-mode]').forEach((btn) => {
+    const active = btn.dataset.spanMode === state.spanMode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  $('replayStrip').hidden = state.spanMode !== 'waterfall';
+  if (state.spanMode === 'waterfall') {
+    $('replayScrubInput').value = String(Math.round(state.replayProgress * 1000));
+    $('replayTimeText').textContent = fmtMs(run.durationMs * state.replayProgress);
+    $('replayPlayBtn').textContent = state.replayPlaying ? '暂停' : '播放';
+    $('replaySpeedBtn').textContent = `${state.replaySpeed}x`;
+  }
+
+  renderSpanList(run);
+  renderSpanInspector(run, span);
+}
+
+function renderSpanList(run) {
+  const container = $('spanTreeContainer');
+  const q = state.spanSearch.trim().toLowerCase();
+  const spans = run.spans.filter((s) => !q || `${s.name} ${s.kind} ${s.errorCode || ''}`.toLowerCase().includes(q));
+
+  if (!spans.length) {
+    container.innerHTML = `<div class="empty-state">未找到匹配节点</div>`;
+    return;
+  }
+
+  if (state.spanMode === 'tree') {
+    container.innerHTML = spans
+      .map((sp) => {
+        const selected = sp.id === state.selectedSpanId ? 'is-selected' : '';
+        const evidence = sp.isEvidence ? 'is-evidence' : '';
+        const indent = sp.depth * 16;
+        const kindLabel = sp.kind === 'llm' ? 'LLM' : sp.kind === 'subagent' ? 'AGENT' : 'TOOL';
+        const kindClass = `kind-${sp.kind}`;
+        const tokenPart =
+          sp.tokensIn != null ? `<span>${fmtTokens(sp.tokensIn)} → ${fmtTokens(sp.tokensOut)} tok</span>` : '';
+        const bytesPart =
+          sp.outputBytes != null ? `<span>返回 ${(sp.outputBytes / 1024).toFixed(1)} KB</span>` : '';
+        const errPart = sp.errorCode ? `<span class="badge badge-danger">× ${escapeHtml(sp.errorCode)}</span>` : '';
+        const unparsedPart = sp.unparsedMeta ? `<span class="badge badge-teal">unparsed_meta</span>` : '';
+
+        return `<div class="span-node ${selected} ${evidence}" data-span-id="${sp.id}" style="margin-left:${indent}px">
+          <div class="span-node-top">
+            <div class="span-name-wrap">
+              <span class="kind-tag ${kindClass}">${kindLabel}</span>
+              <span class="span-name" title="${escapeHtml(sp.name)}">${escapeHtml(sp.name)}</span>
+            </div>
+            <span class="span-dur">${fmtMs(sp.durationMs)}</span>
+          </div>
+          <div class="span-node-meta">
+            ${tokenPart}
+            ${bytesPart}
+            ${sp.costCny ? `<span>¥${sp.costCny.toFixed(2)}</span>` : ''}
+            ${errPart}
+            ${unparsedPart}
+          </div>
+        </div>`;
+      })
+      .join('');
+    return;
+  }
+
+  // Waterfall Mode with Mathematically Aligned Playhead
+  const total = Math.max(run.durationMs, 1);
+  const currentMs = total * state.replayProgress;
+
+  const rowsHtml = spans
+    .map((sp) => {
+      const leftPct = Math.min(98, (sp.startMs / total) * 100);
+      const widthPct = Math.max(2, Math.min(100 - leftPct, (sp.durationMs / total) * 100));
+      const barClass =
+        sp.status === 'error'
+          ? 'bar-error'
+          : sp.status === 'warn'
+          ? 'bar-warn'
+          : sp.kind === 'subagent'
+          ? 'bar-subagent'
+          : sp.kind === 'tool'
+          ? 'bar-tool'
+          : '';
+      const selected = sp.id === state.selectedSpanId ? 'is-selected' : '';
+      const isFuture = sp.startMs > currentMs ? 'is-future' : '';
+
+      return `<div class="wf-row ${selected} ${isFuture}" data-span-id="${sp.id}" data-start-ms="${sp.startMs}">
+        <div class="wf-label" title="${escapeHtml(sp.name)}">${escapeHtml(sp.name)}</div>
+        <div class="wf-track">
+          <div class="wf-bar ${barClass}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"></div>
+          <span class="wf-bar-time">${fmtMs(sp.durationMs)}</span>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  container.innerHTML = `
+    <div class="wf-wrap">
+      <div class="wf-ruler">
+        <span>节点</span>
+        <div class="wf-ticks" id="wfTicksRef">
+          <span>0s</span>
+          <span>${fmtMs(total * 0.25)}</span>
+          <span>${fmtMs(total * 0.5)}</span>
+          <span>${fmtMs(total * 0.75)}</span>
+          <span>${fmtMs(total)}</span>
+        </div>
+      </div>
+      <div class="wf-rows" id="wfRowsContainer">
+        <div class="wf-playhead" id="wfPlayhead"></div>
+        ${rowsHtml}
+      </div>
+    </div>
+  `;
+
+  positionPlayhead();
+  requestAnimationFrame(positionPlayhead);
+}
+
+function updateWaterfallReplayDom(run) {
+  const total = Math.max(run.durationMs, 1);
+  const currentMs = total * state.replayProgress;
+  const rows = $('wfRowsContainer');
+  if (!rows) {
+    renderSpanList(run);
+    return;
+  }
+  rows.querySelectorAll('.wf-row').forEach((row) => {
+    const startMs = Number(row.dataset.startMs || 0);
+    row.classList.toggle('is-future', startMs > currentMs);
+  });
+  positionPlayhead();
+}
+
+function positionPlayhead() {
+  const ticks = $('wfTicksRef');
+  const rows = $('wfRowsContainer');
+  const head = $('wfPlayhead');
+  if (!ticks || !rows || !head) return;
+  const rowsRect = rows.getBoundingClientRect();
+  const ticksRect = ticks.getBoundingClientRect();
+  const leftOffset = ticksRect.left - rowsRect.left;
+  const x = leftOffset + ticksRect.width * state.replayProgress;
+  head.style.left = `${x.toFixed(1)}px`;
+}
+
+function renderSpanInspector(run, span) {
+  if (!span) return;
+  const proj = getProject();
+  const cluster = run.clusterId ? proj.clusters.find((c) => c.id === run.clusterId) : null;
+
+  const statusBadge =
+    span.status === 'error'
+      ? `<span class="badge badge-danger">报错 · ${escapeHtml(span.errorCode || 'ERROR')}</span>`
+      : span.status === 'warn'
+      ? `<span class="badge badge-warn">性能 / 体积告警</span>`
+      : `<span class="badge badge-ok">正常</span>`;
+
+  $('inspectorHeader').innerHTML = `
+    <div class="insp-title-row">
+      <h2 class="insp-title">${escapeHtml(span.name)}</h2>
+      ${statusBadge}
+    </div>
+    <div class="insp-meta-row">
+      <span class="mono">${escapeHtml(span.id)}</span>
+      <span>起止 ${fmtMs(span.startMs)} → ${fmtMs(span.startMs + span.durationMs)}</span>
+      <span>耗时 ${fmtMs(span.durationMs)}</span>
+      ${span.model ? `<span>模型 ${escapeHtml(span.model)}</span>` : ''}
+    </div>
+  `;
+
+  document.querySelectorAll('.insp-tab[data-insp-tab]').forEach((btn) => {
+    const active = btn.dataset.inspTab === state.inspectorTab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  const body = $('spanDetailBody');
+
+  if (state.inspectorTab === 'summary') {
+    const evidenceSpans = run.spans.filter((s) => s.isEvidence);
+    const clusterCard = cluster
+      ? `<div class="info-card ${cluster.severity === 'danger' ? 'info-card-danger' : 'info-card-warn'}">
+          <div class="info-card-head">
+            <span>自动诊断 · ${escapeHtml(cluster.ruleId)}</span>
+            <span class="badge ${cluster.severity === 'danger' ? 'badge-danger' : 'badge-warn'}">${escapeHtml(cluster.evidenceKind)}</span>
+          </div>
+          <div class="info-card-body">
+            <p><strong>${escapeHtml(cluster.title)}</strong></p>
+            <p>${escapeHtml(cluster.hint)}</p>
+            ${
+              evidenceSpans.length
+                ? `<div class="evidence-jump-row">
+                    ${evidenceSpans
+                      .map(
+                        (es) =>
+                          `<button class="btn-secondary btn-xs" data-jump-span="${es.id}" type="button">定位证据：${escapeHtml(es.name)}</button>`
+                      )
+                      .join('')}
+                  </div>`
+                : ''
+            }
+          </div>
+        </div>`
+      : '';
+
+    body.innerHTML = `
+      ${clusterCard}
+      <div class="info-card">
+        <div class="info-card-head">
+          <span>当前步骤发生了什么（人话摘要）</span>
+          <span class="badge badge-teal">默认无正文</span>
+        </div>
+        <div class="info-card-body">
+          <p>${escapeHtml(span.summary)}</p>
+          <div class="kv-grid" style="margin-top:10px;">
+            <div class="kv-item">
+              <span class="kv-k">节点类型</span>
+              <span class="kv-v">${span.kind.toUpperCase()}</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">持续耗时</span>
+              <span class="kv-v">${fmtMs(span.durationMs)}</span>
+            </div>
+            ${
+              span.tokensIn != null
+                ? `<div class="kv-item">
+                    <span class="kv-k">输入 / 输出 Token</span>
+                    <span class="kv-v">${span.tokensIn.toLocaleString()} / ${span.tokensOut.toLocaleString()}</span>
+                  </div>`
+                : ''
+            }
+            ${
+              span.outputBytes != null
+                ? `<div class="kv-item">
+                    <span class="kv-k">返回体大小（未落库原文）</span>
+                    <span class="kv-v">${(span.outputBytes / 1024).toFixed(1)} KB</span>
+                  </div>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+
+      ${
+        span.unparsedMeta
+          ? `<div class="info-card info-card-teal">
+              <div class="info-card-head">
+                <span>检测到宿主新增未知字段 · 已阻断原值落库</span>
+                <span class="badge badge-teal">unparsed_meta</span>
+              </div>
+              <div class="info-card-body">
+                <p>适配器 <code>${escapeHtml(span.unparsedMeta.adapter_version)}</code> 发现 ${span.unparsedMeta.unknown_fields.length} 个未声明字段，已丢弃原始值，仅保留键路径与字节大小用于兼容排查。</p>
+                <pre class="code-block">${escapeHtml(JSON.stringify(span.unparsedMeta, null, 2))}</pre>
+              </div>
+            </div>`
+          : ''
+      }
+    `;
+    return;
+  }
+
+  if (state.inspectorTab === 'privacy') {
+    const rs = span.redactionStats || { droppedFields: ['prompt.messages'], keptMetaKeys: 7, rawBytesBlocked: 3200 };
+    body.innerHTML = `
+      <div class="info-card info-card-teal">
+        <div class="info-card-head">
+          <span>企业内网隐私防线 · 采集端已执行零正文裁剪</span>
+          <span class="badge badge-teal">metadata-only</span>
+        </div>
+        <div class="info-card-body">
+          <div class="kv-grid">
+            <div class="kv-item">
+              <span class="kv-k">本步本地阻断正文字节</span>
+              <span class="kv-v">${(rs.rawBytesBlocked / 1024).toFixed(1)} KB（0 字节入库）</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-k">保留结构化元数据字段</span>
+              <span class="kv-v">${rs.keptMetaKeys} 项</span>
+            </div>
+          </div>
+          <p style="margin-top:10px;"><strong>已拦截字段：</strong>${rs.droppedFields.map((f) => `<code>${escapeHtml(f)}</code>`).join('、')}</p>
+          <p>如需针对本故障构造回归用例夹具，请通过本机采集器执行脱敏打包并经人工勾选确认。</p>
+          <button class="btn-secondary btn-xs" id="openSandboxFromInspBtn" type="button" style="margin-top:6px;">打开 Dry-Run 脱敏沙盒验证</button>
+        </div>
+      </div>
+
+      ${
+        span.unparsedMeta
+          ? `<div class="info-card">
+              <div class="info-card-head"><span>未知字段元数据降级记录</span></div>
+              <div class="info-card-body">
+                <pre class="code-block">${escapeHtml(JSON.stringify(span.unparsedMeta, null, 2))}</pre>
+              </div>
+            </div>`
+          : ''
+      }
+    `;
+    return;
+  }
+
+  // Raw protocol metadata fields (strictly metadata-only JSON)
+  const rawMeta = {
+    trace_id: run.traceShortId,
+    span_id: span.id,
+    parent_span_id: span.parentId,
+    host: run.host,
+    protocol: run.protocol,
+    kind: span.kind,
+    name: span.name,
+    start_offset_ms: span.startMs,
+    duration_ms: span.durationMs,
+    status: span.status,
+    error_code: span.errorCode || null,
+    model: span.model || run.model,
+    tokens_in: span.tokensIn ?? null,
+    tokens_out: span.tokensOut ?? null,
+    output_bytes: span.outputBytes ?? null,
+    content_policy: 'metadata-only',
+    unparsed_meta: span.unparsedMeta || null
+  };
+
+  body.innerHTML = `
+    <div class="info-card">
+      <div class="info-card-head">
+        <span>归一化 OTLP / 适配器元数据（零正文）</span>
+        <span class="mono" style="font-size:11px;color:var(--ink-muted);">${escapeHtml(run.protocol)}</span>
+      </div>
+      <div class="info-card-body">
+        <pre class="code-block">${escapeHtml(JSON.stringify(rawMeta, null, 2))}</pre>
+      </div>
+    </div>
+  `;
+}
+
+function renderTracesView() {
+  renderClusterStrip();
+  renderTracesTable();
+  renderTraceDrawer();
+}
+
+/* ---------- Replay Loop ---------- */
+function stopReplay() {
+  state.replayPlaying = false;
+  if (state.replayRafId) {
+    cancelAnimationFrame(state.replayRafId);
+    state.replayRafId = null;
   }
 }
 
-function handleAction(action, target) {
-  const project = getProject();
-  switch (action) {
-    case 'nav':
-      setView(target.dataset.view);
-      break;
-    case 'open-nav':
-      openDrawer();
-      break;
-    case 'toggle-theme':
-      toggleTheme();
-      break;
-    case 'toggle-currency':
-      toggleCurrency();
-      break;
-    case 'open-cmd':
-      openCmd();
-      break;
-    case 'cmd-run':
-      runCommand(Number(target.dataset.cmdIndex));
-      break;
-    case 'toggle-demo-empty':
-      toggleDemoEmpty();
-      break;
-    case 'load-demo-data':
-      state.demoEmpty = false;
-      state.view = 'overview';
-      render();
-      toast('已加载 3 个 100% 脱敏合成样例项目');
-      break;
-    case 'set-range':
-      state.range = target.dataset.range || 'today';
-      state.runFilters = { status: 'all', host: 'all', model: 'all', query: '' };
-      render();
-      break;
-    case 'mute-diag':
-      if (target.dataset.key) {
-        state.mutedDiagIds.add(target.dataset.key);
-        persistMuted();
-        render({ keepScroll: true });
-        toast('已静音 1 条诊断（仅隐藏展示，证据与数据完整保留）');
-      }
-      break;
-    case 'unmute-all':
-      state.mutedDiagIds.clear();
-      persistMuted();
-      render({ keepScroll: true });
-      toast('已恢复全部已静音诊断');
-      break;
-    case 'to-eval': {
-      const model = computeDiagnosticModel(project, state);
-      const entry = model.entries.find((item) => item.key === target.dataset.key);
-      if (entry) openDraftEvalModal(entry);
-      break;
+function toggleReplay() {
+  const run = getSelectedRun();
+  if (!run) return;
+  if (state.replayPlaying) {
+    stopReplay();
+    renderTraceDrawer();
+    return;
+  }
+  if (state.replayProgress >= 0.995) {
+    state.replayProgress = 0;
+  }
+  state.replayPlaying = true;
+  state.replayLastTs = performance.now();
+  $('replayPlayBtn').textContent = '暂停';
+
+  const step = (now) => {
+    if (!state.replayPlaying) return;
+    const dt = now - state.replayLastTs;
+    state.replayLastTs = now;
+    const virtualTotalMs = Math.max(2500, Math.min(7000, run.durationMs / 2));
+    state.replayProgress = Math.min(1, state.replayProgress + (dt * state.replaySpeed) / virtualTotalMs);
+    $('replayScrubInput').value = String(Math.round(state.replayProgress * 1000));
+    $('replayTimeText').textContent = fmtMs(run.durationMs * state.replayProgress);
+    updateWaterfallReplayDom(run);
+
+    if (state.replayProgress >= 1) {
+      stopReplay();
+      $('replayPlayBtn').textContent = '播放';
+      return;
     }
-    case 'open-evidence':
-      jumpToEvidence(target.dataset.run, target.dataset.span);
-      break;
-    case 'open-run':
-      openRun(target.dataset.run);
-      break;
-    case 'to-eval-run': {
-      const run = project.runs.find((item) => item.id === target.dataset.run);
-      if (!run) break;
-      const model = computeDiagnosticModel(project, state);
-      const existing = model.entries.find((item) => item.run.id === run.id);
-      if (existing) {
-        openDraftEvalModal(existing);
-      } else {
-        const evidenceSpan = (run.spans || []).find((span) => span.status === 'error') || (run.spans || [])[0];
-        openDraftEvalModal({
-          run,
-          diag: {
-            ruleId: 'RUN_REGRESSION',
-            title: `回归防护：${run.title}`,
-            spanIds: evidenceSpan ? [evidenceSpan.id] : [],
-            observed: {},
-            threshold: 0
+    state.replayRafId = requestAnimationFrame(step);
+  };
+  state.replayRafId = requestAnimationFrame(step);
+}
+
+/* ---------- Add Trace to Eval Set ---------- */
+function addCurrentRunToEval() {
+  const proj = getProject();
+  const run = getSelectedRun();
+  if (!run) return;
+  const existing = proj.evals.cases.find((c) => c.sourceRunId === run.id);
+  if (existing) {
+    state.selectedEvalCaseId = existing.id;
+    showToast('该追踪已在回归集中，已为你定位到对应评测用例');
+    setView('evals');
+    return;
+  }
+
+  const cluster = run.clusterId ? proj.clusters.find((c) => c.id === run.clusterId) : null;
+  const newCase = {
+    id: `case_gen_${Date.now().toString().slice(-4)}`,
+    title: cluster ? cluster.suggestedEval.title : `防回归：${run.title}`,
+    sourceRunId: run.id,
+    networkMode: 'strict_offline',
+    timeoutSec: 60,
+    memoryMb: 512,
+    stability: '待运行 (0 / 3)',
+    status: 'warn',
+    baselineDurationMs: run.durationMs,
+    durationMs: Math.round(run.durationMs * 0.72),
+    baselineTokens: run.tokens,
+    tokens: Math.round(run.tokens * 0.78),
+    deltaText: '新建骨架 · 等待隔离沙盒首跑',
+    assertions: (cluster?.suggestedEval.assertions || ['端到端耗时不高于基线', '零未授权正文泄露']).map((name) => ({
+      name,
+      passed: true,
+      evidence: '已从追踪元数据自动生成断言骨架，点击「运行隔离回归」执行实测'
+    }))
+  };
+
+  proj.evals.cases.unshift(newCase);
+  state.selectedEvalCaseId = newCase.id;
+  renderTraceDrawer();
+  showToast(`已生成回归用例「${newCase.title}」，可切到「评测」运行验证`);
+}
+
+/* ---------- Live Tail Injection ---------- */
+function injectLiveTrace() {
+  const proj = getProject();
+  state.liveCounter += 1;
+  const id = `run_live_${state.liveCounter}`;
+  const isWarn = state.liveCounter % 2 === 1;
+  const newRun = {
+    id,
+    traceShortId: `tr_live${String(state.liveCounter).padStart(3, '0')}`,
+    title: isWarn
+      ? `热修复账单对账重试策略 (#${state.liveCounter})`
+      : `自动校验 API Schema 兼容性 (#${state.liveCounter})`,
+    host: isWarn ? 'Codex' : 'Claude Code',
+    protocol: isWarn ? 'codex-jsonl' : 'claude-code-jsonl',
+    model: isWarn ? 'codex-5.2' : 'claude-sonnet-4',
+    status: isWarn ? 'warn' : 'ok',
+    issueTag: isWarn ? '返回体 28KB' : '运行平稳',
+    startedAt: '刚刚',
+    relativeTime: '刚刚',
+    durationMs: isWarn ? 8640 : 3120,
+    tokens: isWarn ? 19400 : 5820,
+    costCny: isWarn ? 0.24 : 0.09,
+    hasUnparsedMeta: isWarn,
+    evalBadges: [
+      { name: 'metadata-only', score: 'PASS', pass: true },
+      { name: 'payload-under-20kb', score: isWarn ? '0.00' : '1.00', pass: !isWarn }
+    ],
+    baselineCompare: { avgDurationMs: 4800, avgTokens: 11200, avgCostCny: 0.14 },
+    clusterId: isWarn ? proj.clusters[0]?.id || null : null,
+    spans: [
+      {
+        id: `${id}_s1`,
+        parentId: null,
+        depth: 0,
+        kind: 'llm',
+        name: '读取上下文与变更范围',
+        startMs: 0,
+        durationMs: 1240,
+        status: 'ok',
+        tokensIn: 3600,
+        tokensOut: 490,
+        costCny: 0.05,
+        model: isWarn ? 'codex-5.2' : 'claude-sonnet-4',
+        summary: '实时采集器增量捕获的合成追踪事件，默认零正文落库。',
+        redactionStats: { droppedFields: ['prompt.messages'], keptMetaKeys: 9, rawBytesBlocked: 6400 }
+      },
+      {
+        id: `${id}_s2`,
+        parentId: `${id}_s1`,
+        depth: 1,
+        kind: 'tool',
+        name: isWarn ? 'mcp:query_billing_diff' : 'run_command: npm run check',
+        startMs: 1320,
+        durationMs: isWarn ? 5480 : 1800,
+        status: isWarn ? 'warn' : 'ok',
+        isEvidence: isWarn,
+        outputBytes: isWarn ? 28700 : 2100,
+        summary: isWarn
+          ? '单步返回 28.0 KB 触发体积预警；新增未知字段已剥离。'
+          : '工具执行平稳返回，无报错。',
+        redactionStats: { droppedFields: ['tool.output'], keptMetaKeys: 7, rawBytesBlocked: isWarn ? 28700 : 2100 },
+        unparsedMeta: isWarn
+          ? {
+              adapter_version: 'codex-jsonl@1.1.0',
+              parse_error_code: 'UNKNOWN_FIELDS_DROPPED',
+              unknown_fields: [{ key_path: 'live_preview_raw_buf', value_type: 'string', byte_size: 128 }]
+            }
+          : null
+      }
+    ]
+  };
+
+  proj.runs.unshift(newRun);
+  state.freshRunId = id;
+  if (state.view !== 'traces') {
+    setView('traces');
+  } else {
+    renderTracesView();
+  }
+  showToast(`Live Tail 收到新追踪：${newRun.title}`);
+}
+
+/* ---------- VIEW 2: EVALS DIFF MATRIX ---------- */
+function renderEvalsView() {
+  const proj = getProject();
+  const ev = proj.evals;
+
+  $('evalBaselineRef').textContent = ev.baselineRef;
+  $('evalCandidateRef').textContent = ev.candidateRef;
+  const runBtn = $('runEvalBtn');
+  runBtn.disabled = state.evalRunning;
+  runBtn.textContent = state.evalRunning ? '受限容器运行中…' : '运行隔离回归';
+
+  const passDelta = ev.passRateAfter - ev.passRateBefore;
+  const durDeltaPct = Math.round(((ev.avgDurationAfterMs - ev.avgDurationBeforeMs) / ev.avgDurationBeforeMs) * 100);
+  const costDeltaPct = Math.round(((ev.avgCostAfterCny - ev.avgCostBeforeCny) / ev.avgCostBeforeCny) * 100);
+
+  $('evalMetricStrip').innerHTML = `
+    <div class="metric-cell">
+      <span class="m-label">回归通过率</span>
+      <div class="m-main">${ev.passRateAfter}% <span class="badge badge-ok">+${passDelta}%</span></div>
+      <span class="m-sub">基线 ${ev.passRateBefore}%</span>
+    </div>
+    <div class="metric-cell">
+      <span class="m-label">平均端到端耗时</span>
+      <div class="m-main">${fmtMs(ev.avgDurationAfterMs)} <span class="badge badge-ok">${durDeltaPct}%</span></div>
+      <span class="m-sub">基线 ${fmtMs(ev.avgDurationBeforeMs)}</span>
+    </div>
+    <div class="metric-cell">
+      <span class="m-label">单任务平均费用</span>
+      <div class="m-main">¥${ev.avgCostAfterCny.toFixed(2)} <span class="badge badge-ok">${costDeltaPct}%</span></div>
+      <span class="m-sub">基线 ¥${ev.avgCostBeforeCny.toFixed(2)}</span>
+    </div>
+    <div class="metric-cell">
+      <span class="m-label">执行安全边界</span>
+      <div class="m-main" style="font-size:14px;">0 越权请求 <span class="badge badge-teal">受限容器</span></div>
+      <span class="m-sub">只读根文件系统 · 无 DB 凭证</span>
+    </div>
+  `;
+
+  if (!ev.cases.some((c) => c.id === state.selectedEvalCaseId)) {
+    state.selectedEvalCaseId = ev.cases[0]?.id || null;
+  }
+
+  $('evalMatrixBody').innerHTML = ev.cases
+    .map((c) => {
+      const selected = c.id === state.selectedEvalCaseId ? 'is-selected' : '';
+      const netLabel = c.networkMode === 'strict_offline' ? '纯断网' : '内网代理白名单';
+      const netBadge = c.networkMode === 'strict_offline' ? 'badge-teal' : 'badge-accent';
+      const statusBadge =
+        c.status === 'pass'
+          ? '<span class="badge badge-ok">通过</span>'
+          : '<span class="badge badge-warn">波动</span>';
+      const durDiff = Math.round(((c.durationMs - c.baselineDurationMs) / Math.max(c.baselineDurationMs, 1)) * 100);
+      const tokDiff = Math.round(((c.tokens - c.baselineTokens) / Math.max(c.baselineTokens, 1)) * 100);
+      const pct = state.evalProgressMap[c.id];
+
+      return `<tr class="eval-row ${selected}" data-eval-id="${c.id}">
+        <td>
+          <div style="font-weight:500;">${escapeHtml(c.title)}</div>
+          <div style="font-size:11px;color:var(--ink-muted);margin-top:2px;">${escapeHtml(c.deltaText)}</div>
+          ${
+            pct != null
+              ? `<div class="eval-progress-bar"><div class="eval-progress-fill" style="width:${pct}%"></div></div>`
+              : ''
+          }
+        </td>
+        <td><span class="badge ${netBadge}">${netLabel}</span></td>
+        <td class="tabular">${escapeHtml(c.stability)}</td>
+        <td class="col-num">${fmtMs(c.durationMs)} <span class="s-delta ${durDiff <= 0 ? 'is-good' : 'is-bad'}">${durDiff > 0 ? '+' : ''}${durDiff}%</span></td>
+        <td class="col-num">${fmtTokens(c.tokens)} <span class="s-delta ${tokDiff <= 0 ? 'is-good' : 'is-bad'}">${tokDiff > 0 ? '+' : ''}${tokDiff}%</span></td>
+        <td>${statusBadge}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const selectedCase = ev.cases.find((c) => c.id === state.selectedEvalCaseId) || ev.cases[0];
+  renderEvalInspector(selectedCase);
+}
+
+function renderEvalInspector(c) {
+  const pane = $('evalCaseInspector');
+  if (!c) {
+    pane.innerHTML = `<div class="empty-state">请选择左侧回归用例查看断言证据</div>`;
+    return;
+  }
+
+  const netText =
+    c.networkMode === 'strict_offline'
+      ? 'strict_offline（无默认公网路由，纯确定性离线运行）'
+      : 'allowlisted_internal_gateway（强制经独立 Egress Proxy 审计放行）';
+
+  pane.innerHTML = `
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+      <div>
+        <h2 class="panel-title">${escapeHtml(c.title)}</h2>
+        <p class="panel-desc">${escapeHtml(c.deltaText)}</p>
+      </div>
+      <span class="badge ${c.status === 'pass' ? 'badge-ok' : 'badge-warn'}">${escapeHtml(c.stability)}</span>
+    </div>
+
+    <div class="info-card info-card-teal">
+      <div class="info-card-head">
+        <span>受限容器执行边界</span>
+        <span class="mono" style="font-size:11px;">UID 65532 · ro-rootfs</span>
+      </div>
+      <div class="info-card-body">
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-k">网络隔离策略</span>
+            <span class="kv-v" style="font-size:12px;">${escapeHtml(netText)}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-k">资源配额</span>
+            <span class="kv-v">内存 ${c.memoryMb} MB · 超时 ${c.timeoutSec}s</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="assertion-list">
+      <div class="sandbox-label">确定性断言证据（${c.assertions.length} 项）</div>
+      ${c.assertions
+        .map(
+          (a) => `<div class="assertion-item">
+            <div class="assertion-head">
+              <span>${escapeHtml(a.name)}</span>
+              <span class="badge ${a.passed ? 'badge-ok' : 'badge-danger'}">${a.passed ? 'PASS' : 'FAIL'}</span>
+            </div>
+            <div class="assertion-ev">${escapeHtml(a.evidence)}</div>
+          </div>`
+        )
+        .join('')}
+    </div>
+
+    ${
+      c.sourceRunId
+        ? `<div>
+            <button class="btn-secondary btn-xs" data-open-run="${c.sourceRunId}" type="button">跳转查看原始故障追踪</button>
+          </div>`
+        : ''
+    }
+  `;
+}
+
+function runIsolatedEvalDemo() {
+  if (state.evalRunning) return;
+  const proj = getProject();
+  state.evalRunning = true;
+  state.evalProgressMap = {};
+  proj.evals.cases.forEach((c) => {
+    state.evalProgressMap[c.id] = 12;
+  });
+  renderEvalsView();
+
+  const steps = [38, 72, 100];
+  steps.forEach((val, idx) => {
+    window.setTimeout(() => {
+      proj.evals.cases.forEach((c) => {
+        state.evalProgressMap[c.id] = val;
+      });
+      if (idx === steps.length - 1) {
+        state.evalRunning = false;
+        proj.evals.cases.forEach((c) => {
+          if (c.stability.startsWith('待运行')) {
+            c.stability = '3 / 3 通过';
+            c.status = 'pass';
+            c.deltaText = '离线验证通过 · 耗时 -28%';
           }
         });
+        renderEvalsView();
+        showToast('受限容器隔离回归运行完成（0 越权外网请求）');
+        window.setTimeout(() => {
+          state.evalProgressMap = {};
+          if (state.view === 'evals') renderEvalsView();
+        }, 1200);
+      } else {
+        renderEvalsView();
       }
-      break;
-    }
-    case 'set-status':
-      state.runFilters.status = target.dataset.status || 'all';
-      updateRunListPartial();
-      break;
-    case 'clear-run-filters':
-      state.runFilters = { status: 'all', host: 'all', model: 'all', query: '' };
-      syncFilterControls();
-      updateRunListPartial();
-      toast('已清空筛选条件');
-      break;
-    case 'select-span':
-      selectSpan(target.dataset.spanId, {
-        focusControl: ['evidence-btn', 'diag-chip', 'trace-row'].find(name => target.classList.contains(name))
+    }, (idx + 1) * 420);
+  });
+}
+
+/* ---------- VIEW 3: INGEST & REDACTION SANDBOX ---------- */
+function renderSdkSnippet() {
+  const item = SDK_SNIPPETS[state.sdkTab] || SDK_SNIPPETS.cli;
+  document.querySelectorAll('.sdk-tab[data-sdk]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.sdk === state.sdkTab);
+  });
+  $('sdkNoteText').textContent = item.note;
+  $('sdkCodeBlock').textContent = item.code;
+}
+
+function renderAssetBudget() {
+  $('assetBudgetBody').innerHTML = ASSET_INVENTORY.map((a) => {
+    const over = a.tokens > a.limit;
+    return `<tr>
+      <td><code style="font-size:11.5px;">${escapeHtml(a.name)}</code></td>
+      <td>${escapeHtml(a.kind)}</td>
+      <td class="col-num">${a.tokens.toLocaleString()} / ${a.limit.toLocaleString()}</td>
+      <td><span class="badge ${over ? 'badge-warn' : 'badge-ok'}">${over ? '偏胖' : '健康'}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function redactPayloadObject(obj) {
+  const kept = {};
+  const droppedSensitive = [];
+  const unknownFields = [];
+
+  for (const [k, v] of Object.entries(obj)) {
+    const rawSize = new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v)).length;
+    if (ALLOWED_META_KEYS.has(k)) {
+      kept[k] = v;
+    } else if (SENSITIVE_CONTENT_KEYS.has(k)) {
+      droppedSensitive.push({ key: k, bytes: rawSize });
+    } else {
+      unknownFields.push({
+        key_path: k,
+        value_type: Array.isArray(v) ? 'array' : typeof v,
+        byte_size: rawSize
       });
-      break;
-    case 'view-raw-trace': {
-      state.selectedRunId = target.dataset.run || state.selectedRunId;
-      state.selectedSpanId = null;
-      state.highlightSpanId = null;
-      state.locateMissingSpanId = null;
-      state.rawTraceView = true;
-      state.inspectorTab = 'summary';
-      hideToast();
-      render();
-      const notice = document.querySelector('[data-testid="raw-trace-notice"]');
-      if (notice) {
-        notice.setAttribute('tabindex', '-1');
-        notice.focus({ preventScroll: true });
-      }
-      break;
-    }
-    case 'set-insp-tab':
-      state.inspectorTab = target.dataset.tab || 'summary';
-      updateInspectorOnly();
-      break;
-    case 'run-eval': {
-      const casesList = project.evals.cases.concat(state.extraEvalCases[project.id] || []);
-      const item = casesList.find((evalCase) => evalCase.id === target.dataset.case);
-      if (item) openEvalConfirmModal([item]);
-      break;
-    }
-    case 'run-all-evals': {
-      const casesList = project.evals.cases.concat(state.extraEvalCases[project.id] || []);
-      if (casesList.length > 0) openEvalConfirmModal(casesList);
-      break;
-    }
-    case 'set-sdk': {
-      state.sdkTab = target.dataset.sdk || 'claude';
-      const panel = $('sdkPanel');
-      if (panel) panel.innerHTML = renderSdkPanel({ state });
-      break;
-    }
-    case 'copy-sdk': {
-      const codeBlock = $('sdkCodeBlock');
-      const text = codeBlock ? codeBlock.textContent : '';
-      copyText(text)
-        .then(() => toast('已复制接入配置'))
-        .catch(() => toast('浏览器未授予剪贴板权限，请手动选中复制'));
-      break;
-    }
-    case 'reset-dry-run':
-      state.dryRunText = DRY_RUN_DEFAULT_TEXT;
-      {
-        const input = $('dryRunInput');
-        if (input) input.value = DRY_RUN_DEFAULT_TEXT;
-      }
-      updateDryRunOutput();
-      toast('已重置为合成 Dry-Run 样例');
-      break;
-    case 'toggle-collector':
-      state.collectorPaused = !state.collectorPaused;
-      {
-        const panel = $('collectorPanel');
-        if (panel) panel.innerHTML = renderCollectorPanel({ state });
-      }
-      toast(state.collectorPaused ? '采集器模拟已暂停（Demo 模拟状态）' : '采集器模拟已恢复缓冲（Demo 模拟状态）');
-      break;
-    case 'open-cleanup-modal':
-      openCleanupModal();
-      break;
-    case 'open-sdk':
-      state.sdkTab = target.dataset.sdk || 'claude';
-      state.view = 'connect';
-      hideToast();
-      render();
-      break;
-    default:
-      break;
-  }
-}
-
-function updateInspectorOnly() {
-  const project = getProject();
-  const inspector = $('inspectorPanel');
-  if (!inspector) return;
-  inspector.innerHTML = renderTracesInspector({ project, state });
-}
-
-function updateDryRunOutput() {
-  const output = $('dryRunOutput');
-  if (output) output.innerHTML = renderDryRunOutput(state.dryRunText);
-}
-
-/* ==================== Event wiring ==================== */
-function onDocumentClick(event) {
-  const target = event.target instanceof Element ? event.target.closest('[data-action]') : null;
-  if (target) {
-    handleAction(target.dataset.action, target);
-    return;
-  }
-  if (event.target && event.target.id === 'modalBackdrop') closeModal();
-  if (event.target && event.target.id === 'cmdBackdrop') closeCmd();
-  if (event.target && event.target.id === 'drawerScrim') closeDrawer();
-  const summary = event.target instanceof Element ? event.target.closest('.gov-summary') : null;
-  if (summary) {
-    const fold = summary.closest('details');
-    window.requestAnimationFrame(() => {
-      if (fold) state.governanceOpen = Boolean(fold.open);
-    });
-  }
-}
-
-function onDocumentInput(event) {
-  const target = event.target;
-  if (!target) return;
-  if (target.id === 'runSearchInput') {
-    if (state.imeComposing) return;
-    state.runFilters.query = target.value;
-    updateRunListPartial();
-  } else if (target.id === 'dryRunInput') {
-    state.dryRunText = target.value;
-    updateDryRunOutput();
-  } else if (target.id === 'cmdInput') {
-    renderCmdList(target.value);
-  }
-}
-
-function onDocumentChange(event) {
-  const target = event.target;
-  if (!target) return;
-  if (target.id === 'projectSelect') {
-    switchProject(target.value);
-  } else if (target.id === 'traceRunSelect') {
-    state.selectedRunId = target.value;
-    state.selectedSpanId = null;
-    state.highlightSpanId = null;
-    state.locateMissingSpanId = null;
-    state.rawTraceView = false;
-    state.inspectorTab = 'summary';
-    render({ keepScroll: true });
-  } else if (target.dataset && target.dataset.filter === 'host') {
-    state.runFilters.host = target.value || 'all';
-    updateRunListPartial();
-  } else if (target.dataset && target.dataset.filter === 'model') {
-    state.runFilters.model = target.value || 'all';
-    updateRunListPartial();
-  }
-}
-
-function onCompositionStart(event) {
-  if (event.target && event.target.id === 'runSearchInput') state.imeComposing = true;
-}
-
-function onCompositionEnd(event) {
-  if (event.target && event.target.id === 'runSearchInput') {
-    state.imeComposing = false;
-    state.runFilters.query = event.target.value;
-    updateRunListPartial();
-  }
-}
-
-function onDocumentKeydown(event) {
-  const modalOpen = !$('modalBackdrop')?.classList.contains('hidden');
-  const cmdOpen = !$('cmdBackdrop')?.classList.contains('hidden');
-
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-    event.preventDefault();
-    if (cmdOpen) closeCmd();
-    else openCmd();
-    return;
-  }
-  if (event.key === 'Escape') {
-    if (cmdOpen) {
-      closeCmd();
-      return;
-    }
-    if (modalOpen) {
-      closeModal();
-      return;
-    }
-    closeDrawer();
-    return;
-  }
-  if (cmdOpen) {
-    if (event.key === 'Enter' && document.activeElement && document.activeElement.id === 'cmdInput') {
-      event.preventDefault();
-      if (commandItems.length > 0) runCommand(0);
-    }
-    return;
-  }
-  if (modalOpen) return;
-  const active = document.activeElement;
-  const tag = active && active.tagName ? active.tagName.toLowerCase() : '';
-  if (tag === 'input' || tag === 'select' || tag === 'textarea' || (active && active.isContentEditable)) return;
-
-  if (state.view === 'traces' && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter')) {
-    const rows = Array.from(document.querySelectorAll('#traceList .trace-row'));
-    if (rows.length === 0) return;
-    if (event.key === 'Enter') {
-      if (active && active.closest && active.closest('.trace-row')) {
-        event.preventDefault();
-        const inspector = $('inspectorPanel');
-        if (inspector) inspector.focus();
-      }
-      return;
-    }
-    event.preventDefault();
-    const currentIndex = rows.findIndex((row) => row.dataset.spanId === state.selectedSpanId);
-    const baseIndex = currentIndex >= 0 ? currentIndex : 0;
-    const nextIndex = event.key === 'ArrowDown' ? Math.min(rows.length - 1, baseIndex + 1) : Math.max(0, baseIndex - 1);
-    const nextRow = rows[nextIndex];
-    if (nextRow) {
-      selectSpan(nextRow.dataset.spanId, { focusRow: true });
     }
   }
-}
 
-function onGovernanceToggle(event) {
-  const target = event.target;
-  if (target && target.id === 'governanceFold') {
-    state.governanceOpen = Boolean(target.open);
+  kept.content_policy = 'metadata-only';
+  if (unknownFields.length) {
+    kept.unparsed_meta = {
+      adapter_version: 'guanwei-collector@1.2.0',
+      parse_error_code: 'UNKNOWN_FIELDS_DROPPED',
+      unknown_fields: unknownFields
+    };
   }
+
+  return { kept, droppedSensitive, unknownFields };
 }
 
-function bindStaticControls() {
-  document.addEventListener('click', onDocumentClick);
-  document.addEventListener('input', onDocumentInput);
-  document.addEventListener('change', onDocumentChange);
-  document.addEventListener('compositionstart', onCompositionStart);
-  document.addEventListener('compositionend', onCompositionEnd);
-  document.addEventListener('keydown', onDocumentKeydown);
-  document.addEventListener('toggle', onGovernanceToggle, true);
-}
+function updateRedactionSandbox() {
+  const rawText = $('rawPayloadInput').value;
+  const auditBar = $('redactionAuditBar');
+  const outEl = $('redactedOutput');
 
-async function boot() {
-  loadPersistedState();
-  bindStaticControls();
   try {
-    state.projectList = await dataSource.listProjects();
-  } catch {
-    state.projectList = DATASET.projects.map((project) => ({ id: project.id, name: project.name, owner: project.owner }));
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('请输入 JSON 对象');
+    }
+    const { kept, droppedSensitive, unknownFields } = redactPayloadObject(parsed);
+    const totalBlocked =
+      droppedSensitive.reduce((acc, x) => acc + x.bytes, 0) +
+      unknownFields.reduce((acc, x) => acc + x.byte_size, 0);
+
+    auditBar.innerHTML = `
+      <span class="badge badge-teal">零正文策略生效</span>
+      <span class="badge badge-danger">已拦截敏感正文 ${droppedSensitive.length} 项</span>
+      <span class="badge badge-warn">未知字段降级 unparsed_meta ${unknownFields.length} 项</span>
+      <span class="badge">共阻断 ${totalBlocked} Bytes 原值</span>
+    `;
+    outEl.textContent = JSON.stringify(kept, null, 2);
+  } catch (err) {
+    auditBar.innerHTML = `<span class="badge badge-danger">JSON 语法错误：${escapeHtml(err.message)}</span>`;
+    outEl.textContent = '// 修正左侧 JSON 语法后实时生成脱敏预览';
   }
-  const project = getProject();
-  state.selectedRunId = project.runs[0] ? project.runs[0].id : null;
-  render();
 }
 
-boot();
+function loadRedactionPreset(key) {
+  const preset = REDACTION_PRESETS[key] || REDACTION_PRESETS.claudeUnknown;
+  $('rawPayloadInput').value = JSON.stringify(preset.payload, null, 2);
+  updateRedactionSandbox();
+}
+
+function renderIngestView() {
+  renderSdkSnippet();
+  renderAssetBudget();
+  if (!$('rawPayloadInput').value.trim()) {
+    loadRedactionPreset('claudeUnknown');
+  } else {
+    updateRedactionSandbox();
+  }
+}
+
+/* ---------- Global Event Wiring ---------- */
+function stepSelectedTrace(delta) {
+  const runs = getFilteredRuns();
+  if (!runs.length) return;
+  const idx = runs.findIndex((r) => r.id === state.selectedRunId);
+  const nextIdx = idx === -1 ? 0 : Math.max(0, Math.min(runs.length - 1, idx + delta));
+  const target = runs[nextIdx];
+  if (!target) return;
+  state.selectedRunId = target.id;
+  const defSpan = getDefaultSpanForRun(target);
+  state.selectedSpanId = defSpan ? defSpan.id : null;
+  state.drawerOpen = true;
+  stopReplay();
+  state.replayProgress = 1;
+  renderTracesView();
+}
+
+function bindEvents() {
+  // Rail navigation
+  document.querySelectorAll('.rail-btn[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => setView(btn.dataset.view));
+  });
+
+  $('brandResetBtn').addEventListener('click', () => setView('traces'));
+
+  // Theme toggle
+  $('themeToggleBtn').addEventListener('click', () => {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = state.theme;
+  });
+
+  // Project switch
+  $('projectSelect').addEventListener('change', (e) => switchProject(e.target.value));
+
+  // Live tail
+  $('liveTailBtn').addEventListener('click', injectLiveTrace);
+
+  // Trace search & filters
+  $('searchInput').addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    renderTracesTable();
+  });
+
+  $('statusFilterPills').addEventListener('click', (e) => {
+    const btn = e.target.closest('.filter-pill');
+    if (!btn) return;
+    state.statusFilter = btn.dataset.status;
+    document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('is-active', b === btn));
+    renderTracesTable();
+  });
+
+  $('clusterStrip').addEventListener('click', (e) => {
+    const btn = e.target.closest('.cluster-chip');
+    if (!btn) return;
+    state.clusterFilter = btn.dataset.cluster || null;
+    renderClusterStrip();
+    renderTracesTable();
+    const runs = getFilteredRuns();
+    if (runs.length && !runs.some((r) => r.id === state.selectedRunId)) {
+      state.selectedRunId = runs[0].id;
+      state.selectedSpanId = getDefaultSpanForRun(runs[0])?.id || null;
+      renderTraceDrawer();
+    }
+  });
+
+  // Click trace row
+  $('tracesTableBody').addEventListener('click', (e) => {
+    const row = e.target.closest('.trace-row');
+    if (!row) return;
+    state.selectedRunId = row.dataset.runId;
+    const run = getSelectedRun();
+    state.selectedSpanId = getDefaultSpanForRun(run)?.id || null;
+    state.drawerOpen = true;
+    stopReplay();
+    state.replayProgress = 1;
+    renderTracesView();
+  });
+
+  // Drawer top controls
+  $('prevTraceBtn').addEventListener('click', () => stepSelectedTrace(-1));
+  $('nextTraceBtn').addEventListener('click', () => stepSelectedTrace(1));
+  $('addEvalBtn').addEventListener('click', addCurrentRunToEval);
+  $('drawerExpandBtn').addEventListener('click', () => {
+    state.drawerMaximized = !state.drawerMaximized;
+    syncDrawerLayoutClasses();
+    if (state.spanMode === 'waterfall') requestAnimationFrame(positionPlayhead);
+  });
+  $('drawerCloseBtn').addEventListener('click', () => {
+    state.drawerOpen = false;
+    state.drawerMaximized = false;
+    stopReplay();
+    renderTracesView();
+  });
+  $('drawerMobileBackBtn').addEventListener('click', () => {
+    state.drawerOpen = false;
+    stopReplay();
+    renderTracesView();
+  });
+
+  // Span mode toggle (Tree vs Waterfall)
+  document.querySelectorAll('.seg-btn[data-span-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.spanMode = btn.dataset.spanMode;
+      stopReplay();
+      state.replayProgress = 1;
+      renderTraceDrawer();
+    });
+  });
+
+  $('spanSearchInput').addEventListener('input', (e) => {
+    state.spanSearch = e.target.value;
+    const run = getSelectedRun();
+    if (run) renderSpanList(run);
+  });
+
+  // Replay controls
+  $('replayPlayBtn').addEventListener('click', toggleReplay);
+  $('replaySpeedBtn').addEventListener('click', () => {
+    state.replaySpeed = state.replaySpeed === 1 ? 2 : state.replaySpeed === 2 ? 4 : 1;
+    $('replaySpeedBtn').textContent = `${state.replaySpeed}x`;
+  });
+  $('replayScrubInput').addEventListener('input', (e) => {
+    stopReplay();
+    const run = getSelectedRun();
+    if (!run) return;
+    state.replayProgress = Number(e.target.value) / 1000;
+    $('replayTimeText').textContent = fmtMs(run.durationMs * state.replayProgress);
+    $('replayPlayBtn').textContent = '播放';
+    updateWaterfallReplayDom(run);
+  });
+
+  // Click span node in tree or waterfall
+  $('spanTreeContainer').addEventListener('click', (e) => {
+    const node = e.target.closest('[data-span-id]');
+    if (!node) return;
+    state.selectedSpanId = node.dataset.spanId;
+    const run = getSelectedRun();
+    if (run) {
+      renderSpanList(run);
+      renderSpanInspector(run, getSelectedSpan(run));
+    }
+  });
+
+  // Inspector tabs & internal actions
+  document.querySelectorAll('.insp-tab[data-insp-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.inspectorTab = btn.dataset.inspTab;
+      const run = getSelectedRun();
+      if (run) renderSpanInspector(run, getSelectedSpan(run));
+    });
+  });
+
+  $('spanDetailBody').addEventListener('click', (e) => {
+    const jump = e.target.closest('[data-jump-span]');
+    if (jump) {
+      state.selectedSpanId = jump.dataset.jumpSpan;
+      const run = getSelectedRun();
+      if (run) {
+        renderSpanList(run);
+        renderSpanInspector(run, getSelectedSpan(run));
+      }
+      return;
+    }
+    if (e.target.closest('#openSandboxFromInspBtn')) {
+      setView('ingest');
+    }
+  });
+
+  // Evals interactions
+  $('runEvalBtn').addEventListener('click', runIsolatedEvalDemo);
+  $('evalMatrixBody').addEventListener('click', (e) => {
+    const row = e.target.closest('.eval-row');
+    if (!row) return;
+    state.selectedEvalCaseId = row.dataset.evalId;
+    renderEvalsView();
+  });
+  $('evalCaseInspector').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-open-run]');
+    if (!btn) return;
+    state.selectedRunId = btn.dataset.openRun;
+    const run = getSelectedRun();
+    state.selectedSpanId = getDefaultSpanForRun(run)?.id || null;
+    state.drawerOpen = true;
+    setView('traces');
+  });
+
+  // Ingest interactions
+  $('sdkTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.sdk-tab');
+    if (!btn) return;
+    state.sdkTab = btn.dataset.sdk;
+    renderSdkSnippet();
+  });
+
+  $('copySnippetBtn').addEventListener('click', async () => {
+    const text = $('sdkCodeBlock').textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('已复制接入配置到剪贴板');
+    } catch {
+      showToast('请手动选中代码块复制');
+    }
+  });
+
+  document.querySelectorAll('[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => loadRedactionPreset(btn.dataset.preset));
+  });
+
+  $('rawPayloadInput').addEventListener('input', updateRedactionSandbox);
+
+  // Keyboard shortcuts (Braintrust style ↑/↓ navigation & Esc close drawer)
+  window.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (state.view !== 'traces') return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      stepSelectedTrace(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      stepSelectedTrace(-1);
+    } else if (e.key === 'Escape' && state.drawerOpen) {
+      state.drawerOpen = false;
+      state.drawerMaximized = false;
+      stopReplay();
+      renderTracesView();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    syncDrawerLayoutClasses();
+    if (state.view === 'traces' && state.spanMode === 'waterfall') {
+      requestAnimationFrame(positionPlayhead);
+    }
+  });
+}
+
+function renderAll() {
+  renderProjectSelect();
+  setView(state.view);
+}
+
+// Default mobile view starts on list so user sees traces cleanly first
+if (window.matchMedia('(max-width: 820px)').matches) {
+  state.drawerOpen = false;
+}
+
+bindEvents();
+renderAll();
