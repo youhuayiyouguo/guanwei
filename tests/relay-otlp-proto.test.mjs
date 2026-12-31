@@ -156,3 +156,35 @@ test('[AC-003.1] Span events 只暴露事件名与属性计数，不展开事件
   const encodedSpan = encodeSpan({ traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), name: 'x', kind: 1, attributes: [] });
   assert.equal(decodeSpan(encodedSpan).name, 'x');
 });
+
+test('[AC-003.1] OTLP Status 字段号遵循官方 proto：message=2(string)、code=3(enum)，原生错误状态不丢失', () => {
+  // 手工按 opentelemetry/proto/trace/v1/trace.proto 编码 Status{code=ERROR(2), message="boom"}：
+  // message 为 field 2 (length-delimited, tag 0x12)，code 为 field 3 (varint, tag 0x18)。
+  const statusMsg = Buffer.concat([
+    Buffer.from([0x12, 0x04]), Buffer.from('boom'),
+    Buffer.from([0x18, 0x02])
+  ]);
+  const spanBytes = Buffer.concat([
+    Buffer.from([0x2a, 0x08]), Buffer.from('err_span'),
+    Buffer.from([0x7a, statusMsg.length]), statusMsg
+  ]);
+  const decoded = decodeSpan(spanBytes);
+  assert.equal(decoded.status.code, STATUS_CODE.ERROR, 'field 3 enum 应解析为 ERROR');
+  assert.equal(decoded.status.messageDropped, true, 'field 2 message 仅标记已丢弃不读取原文');
+  assert.equal(JSON.stringify(decoded, (key, value) => (typeof value === 'bigint' ? value.toString() : value)).includes('boom'), false);
+
+  const okStatus = Buffer.concat([Buffer.from([0x18, 0x01])]);
+  const okSpan = Buffer.concat([Buffer.from([0x2a, 0x02]), Buffer.from('ok'), Buffer.from([0x7a, okStatus.length]), okStatus]);
+  assert.equal(decodeSpan(okSpan).status.code, STATUS_CODE.OK);
+
+  const encoded = encodeSpan({ traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), name: 'x', kind: 1, statusCode: STATUS_CODE.ERROR, attributes: [] });
+  const fields = decodeFields(encoded);
+  const statusField = fields.find((f) => f.field === 15);
+  assert.ok(statusField, '编码应写出 Span.status（field 15）');
+  const inner = decodeFields(statusField.bytes);
+  assert.equal(inner.length, 1);
+  assert.equal(inner[0].field, 3, 'Status.code 必须写在 field 3，而非 field 2');
+  assert.equal(inner[0].wireType, 0);
+  assert.equal(inner[0].varint, 2n);
+  assert.equal(decodeSpan(encoded).status.code, STATUS_CODE.ERROR);
+});

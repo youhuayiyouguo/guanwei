@@ -276,7 +276,13 @@ export function createLocalApiServer({
 
   const server = http.createServer((req, res) => {
     const method = (req.method || 'GET').toUpperCase();
-    const pathname = new URL(req.url || '/', `http://${LOCAL_BIND_HOST}`).pathname;
+    let pathname;
+    try {
+      pathname = new URL(req.url || '/', `http://${LOCAL_BIND_HOST}`).pathname;
+    } catch {
+      sendText(res, 400, 'Bad request');
+      return;
+    }
     const isApi = pathname === '/api' || pathname.startsWith('/api/');
     if (method !== 'GET' && method !== 'HEAD') {
       if (isApi) sendJson(res, 405, { ok: false, error: { code: 'METHOD_NOT_ALLOWED', message: '只读 API 仅支持 GET/HEAD' } }, {});

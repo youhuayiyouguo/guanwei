@@ -175,11 +175,10 @@ export function runCiCheck(options = {}) {
     payload = decryptCassette(envelope, { key: cassetteKey, now });
     validateFixture(payload, { label: 'cassette' });
     if (typeof payload.fingerprint === 'string' && payload.fingerprint) {
-      for (const caseDef of payload.cases) {
-        const requestFp = computeRequestFingerprint(caseDef.requests[0]);
-        if (requestFp !== payload.fingerprint) {
-          throw new CassetteError('FINGERPRINT_MISMATCH', `Cassette 指纹 ${payload.fingerprint} 与用例 ${caseDef.id} 请求指纹 ${requestFp} 不命中：硬失败（绝不回退真实模型）`);
-        }
+      const matchedCase = payload.cases.some((caseDef) => computeRequestFingerprint(caseDef.requests[0]) === payload.fingerprint);
+      if (!matchedCase) {
+        const firstFp = computeRequestFingerprint(payload.cases[0].requests[0]);
+        throw new CassetteError('FINGERPRINT_MISMATCH', `Cassette 指纹 ${payload.fingerprint} 未命中任何用例请求（首个请求指纹 ${firstFp}）：硬失败（绝不回退真实模型）`);
       }
     }
     mode = 'authorized_cassette';

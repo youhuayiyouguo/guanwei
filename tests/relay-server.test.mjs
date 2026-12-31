@@ -236,6 +236,13 @@ test('[AC-003.1] Relay 错误处理：405/404/415/400/413 与 TraceStore 超限�
     assert.ok(tooMany.body.toString('utf8').includes('BATCH_TOO_LARGE'));
   });
 
+  await withRelay({}, async ({ port }) => {
+    const malformed = await request({ port, reqPath: '//[', method: 'POST', headers: { 'content-type': 'application/x-protobuf' }, body: Buffer.alloc(0) });
+    assert.equal(malformed.status, 400, '畸形请求目标应返回 400 而非崩溃');
+    const alive = await request({ port, reqPath: '/v1/traces', method: 'GET' });
+    assert.equal(alive.status, 405, '畸形请求后服务应保持存活');
+  });
+
   await withRelay({ maxBodyBytes: 256 }, async ({ port }) => {
     const big = await request({ port, reqPath: '/v1/traces', headers: { 'content-type': 'application/x-protobuf' }, body: Buffer.alloc(1024, 1) });
     assert.equal(big.status, 413);

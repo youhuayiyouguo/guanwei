@@ -171,10 +171,12 @@ async function main() {
 
   const regressions = [];
   let api = null;
+  let emptyApi = null;
   let preview = null;
   let chrome = null;
   let page = null;
   let offlinePage = null;
+  let emptyPage = null;
 
   try {
     const traceRes = await fetch(`${relayBase}/v1/traces`, { method: 'POST', headers: { 'content-type': 'application/x-protobuf' }, body: buildTracePayload() });
@@ -211,6 +213,10 @@ async function main() {
     const apiAddress = await api.listen();
     const apiBase = `http://127.0.0.1:${apiAddress.port}/`;
     assert(apiAddress.address === '127.0.0.1', '本机 API 必须仅绑定 127.0.0.1');
+
+    emptyApi = createLocalApiServer({ store: new MemoryTraceStore(), webRoot: WEB_ROOT, projectId: 'empty-e2e', port: 0 });
+    const emptyAddress = await emptyApi.listen();
+    const emptyBase = `http://127.0.0.1:${emptyAddress.port}/`;
 
     preview = createPreviewServer({ rootDir: WEB_ROOT, port: 0 });
     const previewAddress = await preview.listen();
@@ -392,6 +398,50 @@ async function main() {
       assert(violations.length === 0, `静态离线页出现 CSP 违规: ${JSON.stringify(violations)}`);
     });
 
+    await step('[AC-007.3] 空本机数据源空态：列表与抽屉均不残留内置示例内容且零报错', async () => {
+      emptyPage = await chrome.newPage();
+      await emptyPage.setViewport(1440, 900);
+      await emptyPage.addInitScript(CSP_PROBE);
+      await emptyPage.goto(emptyBase);
+      await delay(200);
+      await emptyPage.click('#sourceToggleBtn');
+      await emptyPage.waitFor(() => {
+        const btn = document.getElementById('sourceToggleBtn').textContent;
+        const emptyRow = document.querySelector('#tracesTableBody .empty-state');
+        return btn.includes('真实本机') && Boolean(emptyRow && emptyRow.textContent.includes('暂无本机追踪数据'));
+      }, { timeout: 6000 });
+      await delay(200);
+      const state = await emptyPage.evaluate(() => ({
+        rowText: document.querySelector('#tracesTableBody .empty-state')?.textContent || '',
+        drawerTitle: document.getElementById('drawerTitle').textContent,
+        drawerTraceId: document.getElementById('drawerTraceId').textContent,
+        summaryHtml: document.getElementById('drawerSummaryBar').innerHTML,
+        spanNodes: document.querySelectorAll('#spanTreeContainer .span-node').length,
+        treeText: document.getElementById('spanTreeContainer').textContent,
+        inspectorHeader: document.getElementById('inspectorHeader').textContent,
+        inspectorBody: document.getElementById('spanDetailBody').textContent,
+        bodyText: document.body.innerText,
+        projectOption: document.querySelector('#projectSelect option')?.textContent || '',
+        countText: document.getElementById('traceCountText').textContent
+      }));
+      assert(state.rowText.includes('暂无本机追踪数据'), `列表应展示本机空态: ${state.rowText}`);
+      assert(state.drawerTitle === '—' && state.drawerTraceId === '—', `抽屉标题应清空: ${state.drawerTitle}/${state.drawerTraceId}`);
+      assert(state.summaryHtml === '', '空本机数据源时抽屉摘要不得残留内置示例内容');
+      assert(state.spanNodes === 0, `空本机数据源不得残留内置示例 Span 节点，实际 ${state.spanNodes}`);
+      assert(state.treeText.includes('暂无本机追踪数据'), `Span 树应展示本机空态: ${state.treeText}`);
+      assert(state.inspectorBody.includes('暂无数据可选择'), `检视器应展示空态: ${state.inspectorBody}`);
+      assert(state.bodyText.includes('修复支付回调幂等校验并发锁') === false, '页面不得残留内置示例追踪标题');
+      assert(state.bodyText.includes('edit_file: payment_lock.ts') === false, '页面不得残留内置示例步骤');
+      assert(state.projectOption.includes('真实本机 · empty-e2e'), `项目选择器应反映空本机项目: ${state.projectOption}`);
+      assert(state.countText.includes('共 0 条匹配记录'), `计数应显示 0 条: ${state.countText}`);
+      assert(emptyPage.consoleErrors.length === 0, `空本机页面出现 console error: ${JSON.stringify(emptyPage.consoleErrors)}`);
+      assert(emptyPage.pageErrors.length === 0, `空本机页面出现 pageerror: ${JSON.stringify(emptyPage.pageErrors)}`);
+      const bad = emptyPage.responses.filter((r) => r.status >= 400);
+      assert(bad.length === 0, `空本机页面出现 4xx/5xx: ${JSON.stringify(bad)}`);
+      const violations = await cspViolations(emptyPage);
+      assert(violations.length === 0, `空本机页面出现 CSP 违规: ${JSON.stringify(violations)}`);
+    });
+
     await step('[AC-007.3] 全流程 0 console error / 0 pageerror / 0 404 / 0 CSP 违规 / 0 外链，敏感原值 0 出网 0 落库', async () => {
       const detail = await (await fetch(`${apiBase}api/traces/${TRACE_ID}`)).text();
       for (const secret of ['E2E_PROMPT_SECRET', 'e2e@example.com', 'E2E_UNKNOWN_SECRET', 'E2E_LOG_SECRET', 'log-e2e@example.com']) {
@@ -413,10 +463,12 @@ async function main() {
     results.push({ id: 'fatal', passed: false, error: error && error.message ? error.message : String(error) });
     console.error('E2E-M1 致命错误:', error);
   } finally {
+    if (emptyPage) await emptyPage.close().catch(() => {});
     if (offlinePage) await offlinePage.close().catch(() => {});
     if (page) await page.close().catch(() => {});
     if (chrome) await chrome.close().catch(() => {});
     if (preview) await preview.close().catch(() => {});
+    if (emptyApi) await emptyApi.close().catch(() => {});
     if (api) await api.close().catch(() => {});
     await relay.close().catch(() => {});
   }

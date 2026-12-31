@@ -233,11 +233,12 @@ function decodeScope(bytes) {
 }
 
 function decodeStatus(bytes) {
+  // opentelemetry/proto/trace/v1/trace.proto: Status { reserved 1; string message = 2; StatusCode code = 3; }
   const status = { code: STATUS_CODE.UNSET, messageDropped: false };
   if (!bytes) return status;
   for (const entry of decodeFields(bytes)) {
-    if (entry.field === 2 && entry.wireType === 0) status.code = toNumber(entry.varint);
-    else if (entry.field === 3 && entry.wireType === 2) status.messageDropped = true;
+    if (entry.field === 3 && entry.wireType === 0) status.code = toNumber(entry.varint);
+    else if (entry.field === 2 && entry.wireType === 2) status.messageDropped = true;
   }
   return status;
 }
@@ -503,7 +504,7 @@ export function encodeSpan(span) {
     parts.push(encodeLengthDelimited(9, encodeKeyValue(attr.key, attr.type, attr.value)));
   }
   const statusParts = [];
-  if (span.statusCode) statusParts.push(Buffer.concat([encodeTag(2, 0), encodeVarint(span.statusCode)]));
+  if (span.statusCode) statusParts.push(Buffer.concat([encodeTag(3, 0), encodeVarint(span.statusCode)]));
   if (statusParts.length) parts.push(encodeLengthDelimited(15, Buffer.concat(statusParts)));
   return Buffer.concat(parts);
 }

@@ -346,7 +346,11 @@ function renderTracesTable() {
   const tbody = $('tracesTableBody');
 
   if (!runs.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">当前筛选条件下没有匹配的追踪记录。</td></tr>`;
+    const emptyText =
+      state.dataSource === 'local' && getProject().runs.length === 0
+        ? '暂无本机追踪数据：请启动 collector serve 并上报 OTLP Trace，或切回内置示例。'
+        : '当前筛选条件下没有匹配的追踪记录。';
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${emptyText}</td></tr>`;
     $('traceCountText').textContent = '共 0 条匹配记录';
     return;
   }
@@ -382,7 +386,7 @@ function renderTracesTable() {
     })
     .join('');
 
-  $('traceCountText').textContent = `显示 ${runs.length} / ${getProject().runs.length} 条合成追踪`;
+  $('traceCountText').textContent = `显示 ${runs.length} / ${getProject().runs.length} 条${state.dataSource === 'local' ? '本机脱敏追踪' : '合成追踪'}`;
 }
 
 function renderTraceDrawer() {
@@ -390,7 +394,15 @@ function renderTraceDrawer() {
   if (!state.drawerOpen) return;
 
   const run = getSelectedRun();
-  if (!run) return;
+  if (!run) {
+    $('drawerTitle').textContent = '—';
+    $('drawerTraceId').textContent = '—';
+    $('drawerSummaryBar').innerHTML = '';
+    $('inspectorHeader').innerHTML = '';
+    $('spanTreeContainer').innerHTML = '<div class="empty-state">暂无本机追踪数据：请通过本机 Relay 上报 OTLP，或切回内置示例。</div>';
+    $('spanDetailBody').innerHTML = '<div class="empty-state">暂无数据可选择</div>';
+    return;
+  }
   const span = getSelectedSpan(run);
   if (span) state.selectedSpanId = span.id;
 

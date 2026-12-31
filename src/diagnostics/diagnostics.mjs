@@ -151,6 +151,25 @@ export function detectFinishReasonLength(spans = []) {
           `模型响应被长度上限截断（finish_reason=${span.finish_reason}），输出可能不完整`
         )
       );
+      continue;
+    }
+    if (!finish) {
+      const attrs = span.attributes || {};
+      const maxTokens = Number(attrs['gen_ai.request.max_tokens'] ?? attrs.max_tokens);
+      const outputTokens = span.tokens && typeof span.tokens.output === 'number' ? span.tokens.output : null;
+      if (Number.isFinite(maxTokens) && maxTokens > 0 && outputTokens !== null && outputTokens >= maxTokens) {
+        diagnostics.push({
+          rule_id: M1_RULE_IDS.FINISH_REASON_LENGTH,
+          trigger: 'token_limit_heuristic',
+          severity: 'medium',
+          span_ids: [span.span_id],
+          evidence_kind: '推断',
+          confidence: 'inferred',
+          observed: { finish_reason: null, output_tokens: outputTokens, max_tokens: maxTokens, model: span.model || null },
+          threshold: { output_tokens_at_least_max_tokens: maxTokens },
+          summary: `未上报 finish_reason，但输出 Token（${outputTokens}）已达到 max_tokens（${maxTokens}），推断可能发生长度截断`
+        });
+      }
     }
   }
   const missing = diagnostics.length ? null : llmSpans.every((s) => !s.finish_reason) ? 'finish_reason_missing' : null;

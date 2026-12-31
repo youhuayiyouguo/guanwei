@@ -116,6 +116,24 @@ test('[AC-005.1] 规则③：短时间反复读同一匿名文件标识与子调
   assert.equal(detectRepeatedFileOrFanout([parent, ...fewChildren]).diagnostics.some((d) => d.trigger === 'subagent_fanout'), false, '5 个子调用不应判定扇出异常');
 });
 
+test('[AC-005.1] 规则②推断分级：缺失 finish_reason 但输出 Token 触达 max_tokens 时输出推断型诊断', () => {
+  const hit = makeSpan({ kind: 'llm', name: 'claude_code.llm_request', model: 'claude-sonnet-4', finish_reason: null, tokens: { input: 100, output: 1024 }, attributes: { 'gen_ai.request.max_tokens': 1024 } });
+  const result = detectFinishReasonLength([hit]);
+  assert.equal(result.diagnostics.length, 1);
+  const diag = result.diagnostics[0];
+  assert.equal(diag.rule_id, M1_RULE_IDS.FINISH_REASON_LENGTH);
+  assert.equal(diag.trigger, 'token_limit_heuristic');
+  assert.equal(diag.severity, 'medium', '推断型诊断不直接作为阻断级');
+  assert.equal(diag.evidence_kind, '推断');
+  assert.equal(diag.confidence, 'inferred');
+  assert.deepEqual(diag.observed, { finish_reason: null, output_tokens: 1024, max_tokens: 1024, model: 'claude-sonnet-4' });
+  assert.ok(diag.summary.includes('推断'));
+  const below = makeSpan({ kind: 'llm', name: 'claude_code.llm_request', finish_reason: null, tokens: { input: 100, output: 512 }, attributes: { 'gen_ai.request.max_tokens': 1024 } });
+  const belowResult = detectFinishReasonLength([below]);
+  assert.equal(belowResult.diagnostics.length, 0, '输出 Token 未达上限时不得推断截断');
+  assert.equal(belowResult.missing_evidence_reason, 'finish_reason_missing');
+});
+
 test('[AC-005.2] 诊断边界与缺失证据：空输入不误判、缺失字段输出 missing_evidence、等值/窗口边界与幂等', () => {
   const empty = runM1Diagnostics({ trace_id: 't0', spans: [] });
   assert.deepEqual(empty.diagnostics, []);

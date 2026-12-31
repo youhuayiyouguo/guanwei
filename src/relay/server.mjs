@@ -204,7 +204,13 @@ export function createRelayServer({
   }
 
   const server = http.createServer((req, res) => {
-    const pathname = new URL(req.url || '/', `http://${LOCAL_BIND_HOST}`).pathname;
+    let pathname;
+    try {
+      pathname = new URL(req.url || '/', `http://${LOCAL_BIND_HOST}`).pathname;
+    } catch {
+      sendText(res, 400, 'BAD_REQUEST');
+      return;
+    }
     const method = (req.method || 'GET').toUpperCase();
     if (method !== 'POST') {
       sendText(res, 405, 'Method Not Allowed', { allow: 'POST' });

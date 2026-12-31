@@ -171,7 +171,7 @@ export function normalizeClaudeSpan(sanitizedSpan, { resource = { attributes: {}
     trace_id: sanitizedSpan.traceId,
     span_id: sanitizedSpan.spanId,
     parent_span_id: sanitizedSpan.parentSpanId || null,
-    correlation_confidence: sanitizedSpan.parentSpanId ? 'exact' : 'exact',
+    correlation_confidence: 'exact',
     name: spanName,
     kind,
     status,

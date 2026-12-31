@@ -312,6 +312,11 @@ test('[AC-007.3] 静态托管与错误处理：HTML 注入本机 API 标记、�
     assert.equal(regJson.items[0].id, 'ci_run_1');
     assert.equal(regJson.items[0].passed, true);
 
+    const malformed = await request({ port, reqPath: '//[' });
+    assert.equal(malformed.status, 400, '畸形请求目标应返回 400');
+    const aliveAfterMalformed = await request({ port, reqPath: '/api/health' });
+    assert.equal(aliveAfterMalformed.status, 200, '畸形请求后本机 API 应保持存活');
+
     const project = await request({ port, reqPath: '/api/project' });
     const projectJson = JSON.parse(project.body);
     assert.equal(projectJson.project_id, PROJECT);
