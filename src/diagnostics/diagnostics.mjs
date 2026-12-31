@@ -71,18 +71,28 @@ function sortDiagnostics(list) {
 }
 
 /**
- * 规则 ①：工具/参数异常或重复失败循环。
+ * 规则 ①：工具/参数异常或重复失败循环（YOU-6 Red-to-Green 修复后语义）。
  * - 触发 A（tool_argument_anomaly）：工具 Span 状态为 error 且 error_category 属于参数/Schema 校验类异常；
- * - 触发 B（repeat_failure_loop）：同一工具名 + 同一 error_category 的失败 Span 次数达到阈值（默认 3）。
+ * - 触发 B（repeat_failure_loop）：同一工具 + 同一 error_category 在该工具自身的调用序列中**连续**失败达到阈值
+ *   （默认 3）；同工具一旦出现成功调用或错误类别变化即打断连续计数——正常迭代调试（失败→修改→再失败）不误报；
+ *   其他工具的成功/失败不打断本工具的连续失败序列；
+ * - 触发 C（repeated_identical_action）：同一工具携带相同的匿名动作指纹（attributes.action_hash）在工具调用序列中
+ *   连续重复达到阈值（默认 4）；动作变化即打断——用于识别"反复执行同一动作"的循环，即使宿主未上报错误分类。
  */
-export function detectRepeatFailureLoop(spans = [], { threshold = 3 } = {}) {
+export function detectRepeatFailureLoop(spans = [], { threshold = 3, identicalThreshold = 4 } = {}) {
   const list = (Array.isArray(spans) ? spans : []).filter((s) => s && typeof s === 'object');
   const toolSpans = list.filter((s) => s.kind === 'tool');
   if (!toolSpans.length) {
     return { diagnostics: [], missing_evidence_reason: 'no_tool_spans' };
   }
+  const ordered = [...toolSpans].sort((a, b) => {
+    const ta = toTime(a.started_at) ?? 0;
+    const tb = toTime(b.started_at) ?? 0;
+    if (ta !== tb) return ta - tb;
+    return String(a.span_id).localeCompare(String(b.span_id));
+  });
   const diagnostics = [];
-  const errored = toolSpans.filter((s) => s.status === 'error');
+  const errored = ordered.filter((s) => s.status === 'error');
   let missingReason = null;
   if (errored.length && errored.every((s) => !s.error_category)) {
     missingReason = 'error_category_missing';
@@ -103,29 +113,76 @@ export function detectRepeatFailureLoop(spans = [], { threshold = 3 } = {}) {
       );
     }
   }
-  const groups = new Map();
-  for (const span of errored) {
+
+  // 触发 B：按工具分别维护连续失败游程（成功调用或错误类别变化即重置）
+  const failureRuns = new Map(); // tool -> { category, spans }
+  for (const span of ordered) {
     const tool = span.tool_name || spanLabel(span);
-    const category = span.error_category || 'UNKNOWN_ERROR';
-    const key = `${tool}::${category}`;
-    if (!groups.has(key)) groups.set(key, { tool, category, spans: [] });
-    groups.get(key).spans.push(span);
-  }
-  for (const group of groups.values()) {
-    if (group.spans.length >= threshold) {
+    const isFailure = span.status === 'error';
+    const category = isFailure ? String(span.error_category || 'UNKNOWN_ERROR') : null;
+    const current = failureRuns.get(tool) || null;
+    let next = current;
+    if (!isFailure) {
+      next = null;
+    } else if (current && current.category === category) {
+      next = { category, spans: [...current.spans, span] };
+    } else {
+      next = { category, spans: [span] };
+    }
+    if (next && next.spans.length >= threshold) {
       diagnostics.push(
         baseDiagnostic(
           M1_RULE_IDS.REPEAT_FAILURE_LOOP,
           'repeat_failure_loop',
           'high',
-          group.spans,
-          { tool_name: group.tool, error_category: group.category, failure_count: group.spans.length },
-          { failure_count: threshold },
-          `工具「${group.tool}」以相同错误 ${group.category} 连续失败 ${group.spans.length} 次，疑似重复失败循环`
+          next.spans,
+          { tool_name: tool, error_category: next.category, consecutive_failures: next.spans.length },
+          { consecutive_failures: threshold },
+          `工具「${tool}」连续 ${next.spans.length} 次以相同错误 ${next.category} 失败且未取得进展，疑似重复失败循环`
         )
       );
+      failureRuns.set(tool, null);
+    } else {
+      failureRuns.set(tool, next);
     }
   }
+
+  // 触发 C：同一工具 + 相同匿名动作指纹连续重复（全局工具调用序列）
+  let prevAction = null;
+  let actionRun = [];
+  for (const span of ordered) {
+    const attrs = span.attributes || {};
+    const actionHash = span.action_hash || attrs.action_hash || attrs.file_id_hash ? span.action_hash || attrs.action_hash : null;
+    if (!actionHash) {
+      prevAction = null;
+      actionRun = [];
+      continue;
+    }
+    const tool = span.tool_name || spanLabel(span);
+    const key = `${tool}|${actionHash}`;
+    if (prevAction === key) {
+      actionRun.push(span);
+    } else {
+      prevAction = key;
+      actionRun = [span];
+    }
+    if (actionRun.length === identicalThreshold) {
+      diagnostics.push(
+        baseDiagnostic(
+          M1_RULE_IDS.REPEAT_FAILURE_LOOP,
+          'repeated_identical_action',
+          'high',
+          actionRun,
+          { tool_name: tool, action_hash: actionHash, repeat_count: actionRun.length },
+          { consecutive_identical: identicalThreshold },
+          `工具「${tool}」连续 ${actionRun.length} 次执行完全相同的动作（匿名指纹 ${actionHash}），疑似陷入重复动作循环`
+        )
+      );
+      actionRun = [];
+      prevAction = null;
+    }
+  }
+
   return { diagnostics: sortDiagnostics(diagnostics), missing_evidence_reason: diagnostics.length ? null : missingReason };
 }
 

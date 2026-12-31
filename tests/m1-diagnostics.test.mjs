@@ -59,8 +59,8 @@ test('[AC-005.1] 规则①：工具参数异常与重复失败循环输出结构
   assert.equal(loopDiag.trigger, 'repeat_failure_loop');
   assert.equal(loopDiag.severity, 'high');
   assert.deepEqual(loopDiag.span_ids, loopSpans.map((s) => s.span_id));
-  assert.deepEqual(loopDiag.observed, { tool_name: 'edit_file', error_category: 'TS2345', failure_count: 3 });
-  assert.deepEqual(loopDiag.threshold, { failure_count: 3 });
+  assert.deepEqual(loopDiag.observed, { tool_name: 'edit_file', error_category: 'TS2345', consecutive_failures: 3 });
+  assert.deepEqual(loopDiag.threshold, { consecutive_failures: 3 });
   assert.equal(loopDiag.evidence_kind, '观测事实');
 });
 
@@ -173,4 +173,79 @@ test('[AC-005.2] 诊断边界与缺失证据：空输入不误判、缺失字段
   const annotated = annotateTimeInconsistency(spansWithErrors);
   assert.equal(annotated[0].started_at, spansWithErrors[0].started_at);
   assert.equal(typeof computeTimeInconsistency(spansWithErrors).max_ms, 'number');
+});
+
+test('[AC-002.2] 重复失败循环连续语义：同工具成功调用或不同错误类别会打断连续计数，不把正常迭代调试误报为循环', () => {
+  const base = Date.UTC(2026, 11, 31, 10, 0, 0);
+  const at = (offsetMs, overrides = {}) => makeSpan({ span_id: sid(), started_at: new Date(base + offsetMs).toISOString(), offsetMs: 0, ...overrides });
+  const separatedBySuccess = [
+    at(0, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' }),
+    at(100, { tool_name: 'shell', status: 'ok' }),
+    at(200, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' }),
+    at(300, { tool_name: 'shell', status: 'ok' }),
+    at(400, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' }),
+    at(500, { tool_name: 'shell', status: 'ok' }),
+    at(600, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' })
+  ];
+  const separated = detectRepeatFailureLoop(separatedBySuccess);
+  assert.equal(separated.diagnostics.some((d) => d.trigger === 'repeat_failure_loop'), false, '每次失败后同工具成功调用已取得进展，不得判定为重复失败循环');
+  assert.equal(separated.diagnostics.length, 0);
+
+  const alternatingCategories = [
+    at(0, { tool_name: 'edit_file', status: 'error', error_category: 'TS2345' }),
+    at(1000, { tool_name: 'edit_file', status: 'error', error_category: 'TS2322' }),
+    at(2000, { tool_name: 'edit_file', status: 'error', error_category: 'TS2345' })
+  ];
+  assert.equal(detectRepeatFailureLoop(alternatingCategories).diagnostics.length, 0, '不同错误类别交替且同类未连续达阈值不得命中');
+
+  const consecutiveSameTool = [
+    at(0, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' }),
+    at(500, { tool_name: 'read_file', status: 'ok' }),
+    at(1000, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' }),
+    at(2000, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' })
+  ];
+  const consecutive = detectRepeatFailureLoop(consecutiveSameTool);
+  assert.equal(consecutive.diagnostics.length, 1);
+  assert.equal(consecutive.diagnostics[0].trigger, 'repeat_failure_loop');
+  assert.equal(consecutive.diagnostics[0].observed.consecutive_failures, 3);
+  assert.deepEqual(consecutive.diagnostics[0].span_ids, [consecutiveSameTool[0].span_id, consecutiveSameTool[2].span_id, consecutiveSameTool[3].span_id]);
+
+  const crossTool = [
+    at(0, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' }),
+    at(1000, { tool_name: 'editor', status: 'error', error_category: 'COMMAND_FAILED' }),
+    at(2000, { tool_name: 'shell', status: 'error', error_category: 'COMMAND_FAILED' })
+  ];
+  assert.equal(detectRepeatFailureLoop(crossTool).diagnostics.length, 0, '不同工具的失败不得合并计数');
+});
+
+test('[AC-002.2] 重复相同匿名动作：同一工具 action_hash 连续 ≥4 次命中 repeated_identical_action，3 次或动作变化不命中', () => {
+  const base = Date.UTC(2026, 11, 31, 10, 0, 0);
+  let n = 0;
+  const actionSpan = (offsetMs, hash, tool = 'shell', status = 'ok') => {
+    n += 1;
+    return makeSpan({ span_id: (0x6b00000000000000n + BigInt(n)).toString(16), tool_name: tool, name: `derived.tool.${tool}`, status, kind: 'tool', started_at: new Date(base + offsetMs).toISOString(), offsetMs: 0, attributes: { action_hash: hash } });
+  };
+  const fourIdentical = [0, 1000, 2000, 3000].map((t) => actionSpan(t, 'a_same0001'));
+  const hit = detectRepeatFailureLoop(fourIdentical);
+  const diag = hit.diagnostics.find((d) => d.trigger === 'repeated_identical_action');
+  assert.ok(diag, '连续 4 次相同动作应命中');
+  assert.equal(diag.rule_id, M1_RULE_IDS.REPEAT_FAILURE_LOOP);
+  assert.equal(diag.evidence_kind, '观测事实');
+  assert.equal(diag.confidence, 'fact');
+  assert.equal(diag.observed.tool_name, 'shell');
+  assert.equal(diag.observed.repeat_count, 4);
+  assert.equal(diag.threshold.consecutive_identical, 4);
+  assert.deepEqual(diag.span_ids, fourIdentical.map((s) => s.span_id));
+
+  const threeIdentical = [0, 1000, 2000].map((t) => actionSpan(t, 'a_same0002'));
+  assert.equal(detectRepeatFailureLoop(threeIdentical).diagnostics.some((d) => d.trigger === 'repeated_identical_action'), false, '仅 3 次不达到阈值 4');
+
+  const varying = [0, 1000, 2000, 3000].map((t, i) => actionSpan(t, `a_diff000${i}`));
+  assert.equal(detectRepeatFailureLoop(varying).diagnostics.some((d) => d.trigger === 'repeated_identical_action'), false, '动作指纹变化不命中');
+
+  const interleaved = [actionSpan(0, 'a_same0003'), actionSpan(1000, 'a_same0003'), actionSpan(1500, 'a_other001'), actionSpan(2000, 'a_same0003'), actionSpan(3000, 'a_same0003')];
+  assert.equal(detectRepeatFailureLoop(interleaved).diagnostics.some((d) => d.trigger === 'repeated_identical_action'), false, '中间插入不同动作会打断连续计数');
+
+  const differentTool = [actionSpan(0, 'a_same0004', 'shell'), actionSpan(1000, 'a_same0004', 'editor'), actionSpan(2000, 'a_same0004', 'shell'), actionSpan(3000, 'a_same0004', 'editor')];
+  assert.equal(detectRepeatFailureLoop(differentTool).diagnostics.some((d) => d.trigger === 'repeated_identical_action'), false, '不同工具即使动作指纹相同也不合并');
 });
